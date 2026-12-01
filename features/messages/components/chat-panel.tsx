@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, LoaderCircle, MessageSquare, Send } from "lucide-react";
 import { toast } from "sonner";
 
+import { MessageAttachments } from "@/features/messages/components/message-attachments";
+
 import {
   conversationTitle,
   formatMessageTime,
@@ -150,7 +152,19 @@ export function ChatPanel({ conversation, canSend, onBack }: ChatPanelProps) {
                     : "rounded-bl-sm border border-[#e4ddd0] bg-white text-[#2d2d2d]",
                 )}
               >
-                {message.body || (message.media_url ? "[Media]" : "")}
+                {message.media?.length ? (
+                  <MessageAttachments
+                    conversationId={conversation.id}
+                    messageId={message.id}
+                    media={message.media}
+                  />
+                ) : null}
+
+                {message.body ? (
+                  <span className={cn("block", message.media?.length ? "mt-2" : "")}>
+                    {message.body}
+                  </span>
+                ) : null}
               </div>
 
               <p className="mt-1 text-[10px] text-[#777777]">
