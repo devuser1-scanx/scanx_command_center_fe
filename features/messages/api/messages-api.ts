@@ -1,6 +1,6 @@
 // features/messages/api/messages-api.ts
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, apiRequestBlob } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import type {
   ConversationsResponse,
@@ -76,6 +76,15 @@ export function sendGenericSalesCard(
     exam,
     patient_phone: patientPhone,
   });
+}
+
+/** A file a patient sent, read through the API (it is never public). */
+export function getAttachment(
+  conversationId: string,
+  messageId: string,
+  index: number,
+): Promise<Blob> {
+  return apiRequestBlob(inbox.attachment(conversationId, messageId, index));
 }
 
 export function deleteConversation(conversationId: string): Promise<void> {

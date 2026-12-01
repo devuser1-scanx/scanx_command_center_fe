@@ -18,6 +18,13 @@ export type ConversationsResponse = {
   items: Conversation[];
 };
 
+/** One file a patient sent with a message. */
+export type InboxAttachment = {
+  index: number;
+  /** Unknown (null) for older messages until the file is first opened. */
+  content_type: string | null;
+};
+
 export type InboxMessage = {
   id: string;
   sid: string | null;
@@ -30,6 +37,7 @@ export type InboxMessage = {
   sent_by: string | null;
   type: string | null;
   media_url: string | null;
+  media: InboxAttachment[];
   meta: Record<string, unknown> | null;
 };
 

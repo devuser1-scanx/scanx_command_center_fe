@@ -233,5 +233,10 @@ export const API_ENDPOINTS = {
 
     reply: (conversationId: string) =>
       `/inbox/conversations/${encodeURIComponent(conversationId)}/reply`,
+
+    /** A file a patient sent: the message's attachment number `index`. */
+    attachment: (conversationId: string, messageId: string, index: number) =>
+      `/inbox/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/media/${index}`,
+
   },
 } as const;
