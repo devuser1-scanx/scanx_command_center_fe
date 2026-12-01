@@ -10,6 +10,7 @@ import type {
   DirectBookResponse,
   FaxBackDraft,
   FaxBackInput,
+  FaxBackKind,
   FaxBackResponse,
   CallResultInput,
   CallResultResponse,
@@ -17,6 +18,7 @@ import type {
   DialCallResponse,
   CaseUpdate,
   MessageTemplate,
+  PrefillLinkDraft,
   ReferralSearchItem,
   SendMessageResponse,
   AcuityCalendar,
@@ -283,9 +285,32 @@ export async function sendMessage(
   );
 }
 
+/** The text the patient would get with their personal booking link. */
+export async function getPrefillLinkDraft(
+  referralId: number,
+): Promise<PrefillLinkDraft> {
+  return apiClient.get<PrefillLinkDraft>(
+    API_ENDPOINTS.faxPortal.prefillLink(referralId),
+  );
+}
+
+/** Texts the patient a personal link to the Acuity page, details prefilled. */
+export async function sendPrefillLink(
+  referralId: number,
+): Promise<SendMessageResponse> {
+  return apiClient.post<SendMessageResponse>(
+    API_ENDPOINTS.faxPortal.prefillLink(referralId),
+  );
+}
+
 /** The starting text for the "fax back to the referring physician" pop-up. */
-export async function getFaxBackDraft(referralId: number): Promise<FaxBackDraft> {
-  return apiClient.get<FaxBackDraft>(API_ENDPOINTS.faxPortal.faxBack(referralId));
+export async function getFaxBackDraft(
+  referralId: number,
+  kind: FaxBackKind,
+): Promise<FaxBackDraft> {
+  return apiClient.get<FaxBackDraft>(
+    `${API_ENDPOINTS.faxPortal.faxBack(referralId)}?kind=${kind}`,
+  );
 }
 
 /** Faxes the referring physician that the patient could not be reached. */

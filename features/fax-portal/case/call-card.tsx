@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { STATUS_LABELS, formatWhen } from "@/features/fax-portal/board/board-meta";
 import { FaxBackDialog } from "@/features/fax-portal/case/fax-back-dialog";
-import { DirectBookingDialog } from "@/features/fax-portal/case/direct-booking-dialog";
+import { PrefillLinkDialog } from "@/features/fax-portal/case/prefill-link-dialog";
 import {
   type BrowserCallState,
   BrowserCallError,
@@ -30,18 +30,13 @@ import {
   type CallResultCode,
   type CallResultInput,
   type CaseDetail,
+  type FaxBackKind,
 } from "@/features/fax-portal/types/fax-portal-types";
 import { cn } from "@/lib/utils";
 
 type CallCardProps = {
   detail: CaseDetail;
 };
-
-/**
- * "Book in Acuity with these details" opens the direct-booking dialog (pick an
- * open time, and Acuity books it). Off until that is rolled out.
- */
-const DIRECT_BOOKING_ENABLED = false;
 
 /** The small caption under each result button. */
 const RESULT_HINT: Record<CallResultCode, string> = {
@@ -211,8 +206,9 @@ export function CallCard({ detail }: CallCardProps) {
   const [otherCounts, setOtherCounts] = useState(false);
   const [callbackFor, setCallbackFor] = useState(false);
   const [callbackAt, setCallbackAt] = useState(defaultCallback);
-  const [directBookingFor, setDirectBookingFor] = useState(false);
-  const [faxBackFor, setFaxBackFor] = useState(false);
+  const [prefillLinkOpen, setPrefillLinkOpen] = useState(false);
+  // Which fax-back pop-up is open: patient not reached, or wants insurance.
+  const [faxBackKind, setFaxBackKind] = useState<FaxBackKind | null>(null);
   const [confirmDeclined, setConfirmDeclined] = useState(false);
   const [confirmDnc, setConfirmDnc] = useState(false);
 
@@ -546,22 +542,17 @@ export function CallCard({ detail }: CallCardProps) {
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {/* Books the appointment in Acuity from here (the direct-booking
-            dialog). Switched off until that is rolled out: set
-            DIRECT_BOOKING_ENABLED to true. */}
+        {/* Texts the patient a personal link to the Acuity booking page, with
+            their details already filled in. */}
         <Button
           type="button"
           size="sm"
-          disabled={!DIRECT_BOOKING_ENABLED}
-          title={
-            DIRECT_BOOKING_ENABLED
-              ? "Books the appointment in Acuity right here: pick an open time."
-              : "Coming soon."
-          }
-          onClick={() => setDirectBookingFor(true)}
+          disabled={!detail.is_open}
+          title="Texts the patient a secure link to pick a date and time, with their details already filled in"
+          onClick={() => setPrefillLinkOpen(true)}
           className="bg-[#2f6fc0] text-white"
         >
-          Book in Acuity with these details
+          Send prefill link to patient
         </Button>
 
         <Button
@@ -582,9 +573,20 @@ export function CallCard({ detail }: CallCardProps) {
           // the physician is faxed from there too.
           disabled={!detail.is_open && detail.status !== "didnt_respond"}
           title="Tells the referring physician by fax that the patient could not be reached"
-          onClick={() => setFaxBackFor(true)}
+          onClick={() => setFaxBackKind("unreachable")}
         >
           Fax referring physician
+        </Button>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!detail.is_open && detail.status !== "didnt_respond"}
+          title="Returns the referral by fax: the patient wants to use insurance and ScanX is self-pay only"
+          onClick={() => setFaxBackKind("insurance")}
+        >
+          Insurance - send back to referring physician
         </Button>
 
         <Button
@@ -664,26 +666,24 @@ export function CallCard({ detail }: CallCardProps) {
         </div>
       )}
 
-      {faxBackFor && (
+      {faxBackKind && (
         <FaxBackDialog
           referralId={detail.id}
+          kind={faxBackKind}
           open
-          onOpenChange={setFaxBackFor}
+          onOpenChange={(open) => {
+            if (!open) {
+              setFaxBackKind(null);
+            }
+          }}
         />
       )}
 
-      {directBookingFor && (
-        <DirectBookingDialog
+      {prefillLinkOpen && (
+        <PrefillLinkDialog
           referralId={detail.id}
-          patientName={
-            [detail.fields.first_name, detail.fields.last_name]
-              .filter(Boolean)
-              .join(" ") || "the patient"
-          }
-          examName={detail.exam_1?.name ?? null}
-          clinicName={detail.clinic?.name ?? null}
-          email={detail.fields.email}
-          onClose={() => setDirectBookingFor(false)}
+          open
+          onOpenChange={setPrefillLinkOpen}
         />
       )}
 

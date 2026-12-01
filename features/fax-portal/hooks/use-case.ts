@@ -14,6 +14,8 @@ import {
   directBook,
   getDirectBookingDates,
   getFaxBackDraft,
+  getPrefillLinkDraft,
+  sendPrefillLink,
   getDirectBookingTimes,
   getBookingInfo,
   getCase,
@@ -38,9 +40,11 @@ import type {
   DirectBookResponse,
   FaxBackDraft,
   FaxBackInput,
+  FaxBackKind,
   FaxBackResponse,
   IntakeUpdateResponse,
   MessageTemplate,
+  PrefillLinkDraft,
   ReferralSearchItem,
   SendMessageResponse,
 } from "@/features/fax-portal/types/fax-portal-types";
@@ -281,15 +285,62 @@ export function useBookingInfo(referralId: number, enabled = true) {
   });
 }
 
-/** The starting text for the fax-back pop-up; looked up when it opens. */
-export function useFaxBackDraft(referralId: number, enabled: boolean) {
-  return useQuery<FaxBackDraft, Error>({
-    queryKey: ["fax-portal", "fax-back", referralId],
+/** The text the patient will get with their booking link; looked up when the
+ * confirmation opens. */
+export function usePrefillLinkDraft(referralId: number, enabled: boolean) {
+  return useQuery<PrefillLinkDraft, Error>({
+    queryKey: ["fax-portal", "prefill-link", referralId],
     enabled,
 
     queryFn: async () => {
       try {
-        return await getFaxBackDraft(referralId);
+        return await getPrefillLinkDraft(referralId);
+      } catch (error) {
+        throw normalizeApiError(error, "Unable to prepare the link.");
+      }
+    },
+
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** Texts the patient their personal booking link; the case refreshes after. */
+export function useSendPrefillLink(referralId: number) {
+  const refresh = useRefreshCase(referralId);
+
+  return useMutation<SendMessageResponse, Error>({
+    mutationFn: async () => {
+      try {
+        return await sendPrefillLink(referralId);
+      } catch (error) {
+        throw normalizeApiError(error, "Unable to send the link.");
+      }
+    },
+
+    onSuccess: refresh,
+
+    onError: (error) => {
+      toast.error(error.message);
+      refresh();
+    },
+  });
+}
+
+/** The starting text for the fax-back pop-up; looked up when it opens. */
+export function useFaxBackDraft(
+  referralId: number,
+  kind: FaxBackKind,
+  enabled: boolean,
+) {
+  return useQuery<FaxBackDraft, Error>({
+    queryKey: ["fax-portal", "fax-back", referralId, kind],
+    enabled,
+
+    queryFn: async () => {
+      try {
+        return await getFaxBackDraft(referralId, kind);
       } catch (error) {
         throw normalizeApiError(error, "Unable to prepare the fax.");
       }

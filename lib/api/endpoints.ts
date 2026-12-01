@@ -23,11 +23,11 @@ export const API_ENDPOINTS = {
     detail: (userId: string) =>
       `/users/${encodeURIComponent(userId)}`,
 
-    activate: (userId: string) =>
-      `/users/${encodeURIComponent(userId)}/activate`,
+    status: (userId: string) =>
+      `/users/${encodeURIComponent(userId)}/status`,
 
-    deactivate: (userId: string) =>
-      `/users/${encodeURIComponent(userId)}/deactivate`,
+    unlock: (userId: string) =>
+      `/users/${encodeURIComponent(userId)}/unlock`,
 
     resetPassword: (userId: string) =>
       `/users/${encodeURIComponent(userId)}/reset-password`,
@@ -109,6 +109,10 @@ export const API_ENDPOINTS = {
 
     transvagFormLink: (patientId: string) =>
       `/patients/${encodeURIComponent(patientId)}/transvag-form-link`,
+
+    /** GET: the latest image invoice for the appointment. POST: send one. */
+    imageInvoice: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/image-invoice`,
   },
 
   reports: {
@@ -176,6 +180,9 @@ export const API_ENDPOINTS = {
     directBookingTimes: (referralId: number, date: string) =>
       `/fax-portal/referrals/${referralId}/direct-booking/times?date=${date}`,
 
+    prefillLink: (referralId: number) =>
+      `/fax-portal/referrals/${referralId}/prefill-link`,
+
     faxBack: (referralId: number) =>
       `/fax-portal/referrals/${referralId}/fax-back`,
 
@@ -192,5 +199,39 @@ export const API_ENDPOINTS = {
     summary: "/dashboard/summary",
     timeline: "/dashboard/timeline",
     actionItems: "/dashboard/action-items",
+  },
+
+  /** The Calls module (the Web Dialer). */
+  calls: {
+    summary: "/calls/summary",
+    recent: "/calls/recent",
+    missed: "/calls/missed",
+    searchPatients: "/calls/patients/search",
+    patientCallHistory: "/calls/patients/call-history",
+    dial: "/calls/dial",
+
+    ended: (callId: number) => `/calls/${callId}/ended`,
+  },
+
+  /** The Messages module (the Patient Inbox). */
+  inbox: {
+    conversations: "/inbox/conversations",
+    newConversation: "/inbox/conversations/new",
+    catalog: "/inbox/catalog",
+    sendRcsCard: "/inbox/send-rcs-card",
+    sendMissedCallCard: "/inbox/send-missed-call-card",
+    sendGenericSalesCard: "/inbox/send-generic-sales-card",
+
+    conversation: (conversationId: string) =>
+      `/inbox/conversations/${encodeURIComponent(conversationId)}`,
+
+    messages: (conversationId: string) =>
+      `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
+
+    read: (conversationId: string) =>
+      `/inbox/conversations/${encodeURIComponent(conversationId)}/read`,
+
+    reply: (conversationId: string) =>
+      `/inbox/conversations/${encodeURIComponent(conversationId)}/reply`,
   },
 } as const;
