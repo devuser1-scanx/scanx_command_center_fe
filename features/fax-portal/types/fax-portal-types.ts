@@ -507,12 +507,25 @@ export type FaxBackDraft = {
 
 /** The "Send prefill link to patient" confirmation. */
 export type PrefillLinkDraft = {
-  /** The text the patient gets; [personal link] stands in for their link. */
+  /** What the patient gets; their personal link is never shown. */
   message: string;
-  /** True when it goes as an RCS card with a Book Appointment button. */
+  /** True when it goes as the Inbox's RCS card; false for a plain text. */
   as_card: boolean;
+  /** The card's greeting, exam, ordering doctor, and the choices. */
+  title: string | null;
+  exam_key: string | null;
+  doctor_name: string;
+  title_options: string[];
+  exam_options: { key: string; name: string }[];
   /** Why it cannot be sent yet; null when it can. */
   blocked_reason: string | null;
+};
+
+/** What the agent picked for the card; left out, the referral decides. */
+export type PrefillLinkChoices = {
+  title?: string;
+  exam_key?: string;
+  doctor_name?: string;
 };
 
 /** Why the referring physician is faxed: patient not reached, or wants insurance. */

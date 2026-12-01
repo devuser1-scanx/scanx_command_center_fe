@@ -18,6 +18,7 @@ import type {
   DialCallResponse,
   CaseUpdate,
   MessageTemplate,
+  PrefillLinkChoices,
   PrefillLinkDraft,
   ReferralSearchItem,
   SendMessageResponse,
@@ -288,18 +289,23 @@ export async function sendMessage(
 /** The text the patient would get with their personal booking link. */
 export async function getPrefillLinkDraft(
   referralId: number,
+  choices: PrefillLinkChoices,
 ): Promise<PrefillLinkDraft> {
+  const query = new URLSearchParams(choices).toString();
+
   return apiClient.get<PrefillLinkDraft>(
-    API_ENDPOINTS.faxPortal.prefillLink(referralId),
+    `${API_ENDPOINTS.faxPortal.prefillLink(referralId)}${query ? `?${query}` : ""}`,
   );
 }
 
 /** Texts the patient a personal link to the Acuity page, details prefilled. */
 export async function sendPrefillLink(
   referralId: number,
+  choices: PrefillLinkChoices,
 ): Promise<SendMessageResponse> {
   return apiClient.post<SendMessageResponse>(
     API_ENDPOINTS.faxPortal.prefillLink(referralId),
+    choices,
   );
 }
 

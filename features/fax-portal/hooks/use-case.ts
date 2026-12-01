@@ -44,6 +44,7 @@ import type {
   FaxBackResponse,
   IntakeUpdateResponse,
   MessageTemplate,
+  PrefillLinkChoices,
   PrefillLinkDraft,
   ReferralSearchItem,
   SendMessageResponse,
@@ -287,14 +288,20 @@ export function useBookingInfo(referralId: number, enabled = true) {
 
 /** The text the patient will get with their booking link; looked up when the
  * confirmation opens. */
-export function usePrefillLinkDraft(referralId: number, enabled: boolean) {
+export function usePrefillLinkDraft(
+  referralId: number,
+  choices: PrefillLinkChoices,
+  enabled: boolean,
+) {
   return useQuery<PrefillLinkDraft, Error>({
-    queryKey: ["fax-portal", "prefill-link", referralId],
+    queryKey: ["fax-portal", "prefill-link", referralId, choices],
     enabled,
+    // Keeps the preview on screen while a new choice is looked up.
+    placeholderData: keepPreviousData,
 
     queryFn: async () => {
       try {
-        return await getPrefillLinkDraft(referralId);
+        return await getPrefillLinkDraft(referralId, choices);
       } catch (error) {
         throw normalizeApiError(error, "Unable to prepare the link.");
       }
@@ -310,10 +317,10 @@ export function usePrefillLinkDraft(referralId: number, enabled: boolean) {
 export function useSendPrefillLink(referralId: number) {
   const refresh = useRefreshCase(referralId);
 
-  return useMutation<SendMessageResponse, Error>({
-    mutationFn: async () => {
+  return useMutation<SendMessageResponse, Error, PrefillLinkChoices>({
+    mutationFn: async (choices) => {
       try {
-        return await sendPrefillLink(referralId);
+        return await sendPrefillLink(referralId, choices);
       } catch (error) {
         throw normalizeApiError(error, "Unable to send the link.");
       }
