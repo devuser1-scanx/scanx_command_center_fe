@@ -2,7 +2,8 @@
 
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { CalendarPlus, MessageSquarePlus, PhoneMissed, Send } from "lucide-react";
 
@@ -20,10 +21,33 @@ import { useMessagesActions } from "@/features/messages/hooks/use-messages-actio
 import { useConversations } from "@/features/messages/hooks/use-messages-queries";
 import type { Conversation } from "@/features/messages/types/messages-types";
 import { usePermission } from "@/hooks/use-permission";
-import { PERMISSIONS } from "@/lib/constants/permissions";
+import { MODULE_PERMISSIONS, PERMISSIONS } from "@/lib/constants/permissions";
 import { cn } from "@/lib/utils";
 
 type OpenDialog = "new" | "rcs" | "missed" | "generic" | null;
+
+/**
+ * The open conversation is kept in the URL (/messages?conversation=<id>), so
+ * links to it - the Google Chat "Open Inbox" button - and the browser's Back
+ * button work.
+ */
+const CONVERSATION_PARAM = "conversation";
+
+/** Stands in for a linked conversation that is not among the newest ones listed. */
+function conversationStub(id: string): Conversation {
+  return {
+    id,
+    patient_phone: `+${id}`,
+    patient_name: null,
+    business_phone: null,
+    status: "open",
+    assigned_to: null,
+    last_message: null,
+    last_message_at: null,
+    created_at: null,
+    unread_count: 0,
+  };
+}
 
 const toolbarButton =
   "inline-flex items-center gap-2 rounded-md border border-[#dddddd] bg-white px-3 py-2 text-xs font-semibold text-[#2d2d2d] transition hover:border-[#8b6f47] hover:text-[#8b6f47]";
@@ -36,18 +60,56 @@ const toolbarButton =
 export function MessagesView() {
   const { hasPermission } = usePermission();
   const canSend = hasPermission(PERMISSIONS.MESSAGES_SEND);
+  const canSearchPatients = canSend && hasPermission(MODULE_PERMISSIONS.patients);
 
   const conversationsQuery = useConversations();
   const { remove } = useMessagesActions();
 
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeId = searchParams.get(CONVERSATION_PARAM);
+
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [toDelete, setToDelete] = useState<Conversation | null>(null);
+  const [startWith, setStartWith] = useState<{ phone: string; name: string } | null>(
+    null,
+  );
+
+  const setActiveId = useCallback(
+    (conversationId: string | null) => {
+      const params = new URLSearchParams(searchParams.toString());
+
+      if (conversationId) {
+        params.set(CONVERSATION_PARAM, conversationId);
+      } else {
+        params.delete(CONVERSATION_PARAM);
+      }
+
+      const query = params.toString();
+
+      // Next.js keeps useSearchParams in step with the history API, so this
+      // switches conversations without a server round-trip.
+      window.history.pushState(null, "", query ? `${pathname}?${query}` : pathname);
+    },
+    [pathname, searchParams],
+  );
 
   const conversations = conversationsQuery.data?.items;
-  const active =
-    conversations?.find((conversation) => conversation.id === activeId) ?? null;
+  const active = activeId
+    ? (conversations?.find((conversation) => conversation.id === activeId) ??
+      (conversations ? conversationStub(activeId) : null))
+    : null;
+
+  function openNewConversation() {
+    setStartWith(null);
+    setDialog("new");
+  }
+
+  function startWithPatient(phone: string, name: string) {
+    setStartWith({ phone, name });
+    setDialog("new");
+  }
 
   function handleSent(conversationId: string) {
     setDialog(null);
@@ -89,7 +151,7 @@ export function MessagesView() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setDialog("new")}
+              onClick={openNewConversation}
               className="inline-flex items-center gap-2 rounded-md bg-[#8b6f47] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#6f5636]"
             >
               <MessageSquarePlus className="size-4" />
@@ -128,6 +190,8 @@ export function MessagesView() {
             onSearch={setSearch}
             onSelect={setActiveId}
             onDelete={setToDelete}
+            canSearchPatients={canSearchPatients}
+            onStartWithPatient={startWithPatient}
           />
         </div>
 
@@ -146,7 +210,12 @@ export function MessagesView() {
       </section>
 
       {dialog === "new" ? (
-        <NewConversationDialog onClose={() => setDialog(null)} onSent={handleSent} />
+        <NewConversationDialog
+          onClose={() => setDialog(null)}
+          onSent={handleSent}
+          initialPhone={startWith?.phone}
+          patientName={startWith?.name}
+        />
       ) : null}
       {dialog === "rcs" ? (
         <RcsCardDialog onClose={() => setDialog(null)} onSent={handleSent} />

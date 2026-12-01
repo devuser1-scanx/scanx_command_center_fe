@@ -8,6 +8,10 @@ import {
   conversationTitle,
   formatMessageTime,
 } from "@/features/messages/components/messages-format";
+import {
+  PATIENT_SEARCH_MIN,
+  PatientResults,
+} from "@/features/messages/components/patient-results";
 import type { Conversation } from "@/features/messages/types/messages-types";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +25,9 @@ type ConversationListProps = {
   onSearch: (value: string) => void;
   onSelect: (conversationId: string) => void;
   onDelete: (conversation: Conversation) => void;
+  /** Also list matching patients who have no conversation yet. */
+  canSearchPatients: boolean;
+  onStartWithPatient: (phone: string, name: string) => void;
 };
 
 /** The patients' conversations, newest first, with a name / number search. */
@@ -34,6 +41,8 @@ export function ConversationList({
   onSearch,
   onSelect,
   onDelete,
+  canSearchPatients,
+  onStartWithPatient,
 }: ConversationListProps) {
   const term = search.trim().toLowerCase();
 
@@ -46,6 +55,9 @@ export function ConversationList({
           (conversation.patient_name ?? "").toLowerCase().includes(term),
       )
     : conversations;
+  
+  
+  const showPatients = canSearchPatients && term.length >= PATIENT_SEARCH_MIN;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -75,7 +87,7 @@ export function ConversationList({
           </p>
         ) : null}
 
-        {!loading && !error && visible.length === 0 ? (
+        {!loading && !error && visible.length === 0 && !showPatients ? (
           <p className="p-5 text-center text-sm text-[#777777]">
             No conversations found.
           </p>
@@ -143,6 +155,14 @@ export function ConversationList({
             );
           })}
         </ul>
+        
+        {showPatients && !loading && !error ? (
+          <PatientResults
+            search={search}
+            conversations={conversations}
+            onStart={onStartWithPatient}
+          />
+        ) : null}
       </div>
     </div>
   );
