@@ -168,9 +168,18 @@ const PHONE_HINT = "Enter the phone number with the country code.";
 // New conversation
 // ---------------------------------------------------------------------
 
-export function NewConversationDialog({ onClose, onSent }: DialogProps) {
+export function NewConversationDialog({
+  onClose,
+  onSent,
+  initialPhone,
+  patientName,
+}: DialogProps & {
+  /** Filled in when opened from a patient search result. */
+  initialPhone?: string;
+  patientName?: string | null;
+}) {
   const { start } = useMessagesActions();
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(initialPhone ?? "");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -197,7 +206,7 @@ export function NewConversationDialog({ onClose, onSent }: DialogProps) {
 
   return (
     <FormDialog
-      title="New conversation"
+      title={patientName ? `Message ${patientName}` : "New conversation"}
       description="Send a patient their first message (RCS, or SMS when RCS isn't available)."
       submitLabel="Send"
       pending={start.isPending}
@@ -213,7 +222,7 @@ export function NewConversationDialog({ onClose, onSent }: DialogProps) {
           disabled={start.isPending}
           onChange={(event) => setPhone(event.target.value)}
           placeholder="+14695550100"
-          autoFocus
+          autoFocus={!initialPhone}
           className={fieldClasses}
         />
       </Field>
@@ -227,6 +236,7 @@ export function NewConversationDialog({ onClose, onSent }: DialogProps) {
           maxLength={1600}
           rows={4}
           placeholder="Type your first message…"
+          autoFocus={Boolean(initialPhone)}
           className={cn(fieldClasses, "h-auto resize-none py-2")}
         />
       </Field>
