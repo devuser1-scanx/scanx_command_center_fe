@@ -19,7 +19,6 @@ import {
 import {
   useAbandonCall,
   useDialPatient,
-  useDoNotCall,
   useRecordCallResult,
   useRefreshCase,
   useStartCall,
@@ -189,7 +188,6 @@ export function CallCard({ detail }: CallCardProps) {
     },
   });
   const resultMutation = useRecordCallResult(detail.id);
-  const doNotCall = useDoNotCall(detail.id);
   const move = useMoveReferral();
 
   const [now, setNow] = useState(() => Date.now());
@@ -210,7 +208,6 @@ export function CallCard({ detail }: CallCardProps) {
   // Which fax-back pop-up is open: patient not reached, or wants insurance.
   const [faxBackKind, setFaxBackKind] = useState<FaxBackKind | null>(null);
   const [confirmDeclined, setConfirmDeclined] = useState(false);
-  const [confirmDnc, setConfirmDnc] = useState(false);
 
   const inProgress = detail.open_call_id !== null;
   const canRecord = detail.can_call || inProgress;
@@ -588,17 +585,6 @@ export function CallCard({ detail }: CallCardProps) {
         >
           Insurance - send back to referring physician
         </Button>
-
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={detail.do_not_call || !detail.phone_e164}
-          onClick={() => setConfirmDnc(true)}
-          className="text-[#c0392b]"
-        >
-          {detail.do_not_call ? "Number blocked" : "Do not call"}
-        </Button>
       </div>
 
       {callbackFor && (
@@ -699,23 +685,6 @@ export function CallCard({ detail }: CallCardProps) {
 
           if (saved) {
             setConfirmDeclined(false);
-          }
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmDnc}
-        title="Block this number?"
-        description="The number is blocked for all calls and texts on every referral, and this referral is closed as Declined."
-        confirmLabel="Do not call"
-        isPending={doNotCall.isPending}
-        onOpenChange={setConfirmDnc}
-        onConfirm={async () => {
-          try {
-            await doNotCall.mutateAsync();
-            setConfirmDnc(false);
-          } catch {
-            // The hook already showed the reason.
           }
         }}
       />

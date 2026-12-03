@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { STATUS_LABELS } from "@/features/fax-portal/board/board-meta";
 import {
   useFaxBackDraft,
   useSendFaxBack,
@@ -130,7 +131,7 @@ function FaxBackForm({
 
       toast.success(
         result.moved_to
-          ? `Fax sent to ${result.destination_number}. The referral moved to Didn't Respond.`
+          ? `Fax sent to ${result.destination_number}. The referral moved to ${STATUS_LABELS[result.moved_to]}.`
           : `Fax sent to ${result.destination_number}.`,
       );
       onClose();

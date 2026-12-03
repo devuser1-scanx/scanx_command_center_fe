@@ -162,9 +162,6 @@ export const API_ENDPOINTS = {
 
     callResult: (callId: number) => `/fax-portal/calls/${callId}/result`,
 
-    doNotCall: (referralId: number) =>
-      `/fax-portal/referrals/${referralId}/do-not-call`,
-
     messageTemplates: (referralId: number) =>
       `/fax-portal/referrals/${referralId}/message-templates`,
 

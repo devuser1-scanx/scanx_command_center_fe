@@ -13,6 +13,7 @@ export type ReferralStatusCode =
   | "fax_provider_name_pending"
   | "didnt_respond"
   | "appointment_booked"
+  | "requested_insurance"
   | "not_referral"
   | "declined"
   | "exception";

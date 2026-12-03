@@ -20,7 +20,6 @@ import {
   getBookingInfo,
   getCase,
   getMessageTemplates,
-  markDoNotCall,
   recordCallResult,
   sendFaxBack,
   searchReferrals,
@@ -202,27 +201,6 @@ export function useRecordCallResult(referralId: number) {
       toast.error(error.message);
       refresh();
     },
-  });
-}
-
-export function useDoNotCall(referralId: number) {
-  const refresh = useRefreshCase(referralId);
-
-  return useMutation<{ status: string; row_version: number }, Error>({
-    mutationFn: async () => {
-      try {
-        return await markDoNotCall(referralId);
-      } catch (error) {
-        throw normalizeApiError(error, "Unable to block this number.");
-      }
-    },
-
-    onSuccess: () => {
-      toast.success("This number is now blocked for calls and texts.");
-      refresh();
-    },
-
-    onError: (error) => toast.error(error.message),
   });
 }
 

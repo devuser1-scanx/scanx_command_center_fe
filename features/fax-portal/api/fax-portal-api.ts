@@ -261,12 +261,6 @@ export async function recordCallResult(
   );
 }
 
-export async function markDoNotCall(
-  referralId: number,
-): Promise<{ status: string; row_version: number }> {
-  return apiClient.post(API_ENDPOINTS.faxPortal.doNotCall(referralId));
-}
-
 export async function getMessageTemplates(
   referralId: number,
 ): Promise<MessageTemplate[]> {

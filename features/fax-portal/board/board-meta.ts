@@ -24,6 +24,10 @@ export const COLUMN_META: Record<
   },
   didnt_respond: { color: "#7a808c", subtitle: "Case closed" },
   appointment_booked: { color: "#1e8a4c" },
+  requested_insurance: {
+    color: "#147d82",
+    subtitle: "Sent back to referring physician",
+  },
   not_referral: { color: "#9aa0aa", subtitle: "Marked in Intake Review" },
   declined: { color: "#9aa0aa" },
   exception: { color: "#c0392b", subtitle: "Needs attention" },
@@ -37,6 +41,7 @@ export const STATUS_LABELS: Record<ReferralStatusCode, string> = {
   fax_provider_name_pending: "Fax Provider Name Pending",
   didnt_respond: "Didn't Respond",
   appointment_booked: "Appointment Booked",
+  requested_insurance: "Requested Insurance",
   not_referral: "Not Referrals",
   declined: "Declined",
   exception: "Exception",
