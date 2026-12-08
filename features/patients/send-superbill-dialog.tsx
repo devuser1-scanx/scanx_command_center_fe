@@ -1,0 +1,674 @@
+// features/patients/send-superbill-dialog.tsx
+
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  useForm,
+  useWatch,
+  type FieldErrors,
+  type UseFormRegisterReturn,
+} from "react-hook-form";
+import { toast } from "sonner";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type {
+  SuperbillForm,
+  SuperbillPrefill,
+} from "@/features/patients/api/patients-api";
+import {
+  usePreviewSuperbill,
+  useSendSuperbill,
+  useSuperbillPrefill,
+} from "@/features/patients/hooks/use-superbill";
+import {
+  computeBalanceDue,
+  isValidEmail,
+  PAYMENT_METHOD_SUGGESTIONS,
+  SUPERBILL_MAX_LENGTHS,
+  superbillSchema,
+  toFormValues,
+  toRequestBody,
+  type SuperbillFormValues,
+} from "@/features/patients/schemas/superbill-schema";
+import { ApiError, type ApiErrorResponse } from "@/lib/api/api-error";
+import { cn } from "@/lib/utils";
+
+type SendSuperbillDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  appointmentId: string;
+};
+
+const inputClasses =
+  "mt-1 w-full rounded-md border px-3 py-2 text-sm text-[#2d2d2d] outline-none focus:border-[#8b6f47] read-only:bg-[#f5f5f5]";
+
+const secondaryButtonClasses =
+  "rounded-md border border-[#e4ddd0] px-4 py-2 text-sm font-semibold text-[#2d2d2d] transition hover:bg-[#f5f1e8] disabled:pointer-events-none disabled:opacity-50";
+
+const primaryButtonClasses =
+  "rounded-md bg-[#2563eb] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1d4ed8] disabled:pointer-events-none disabled:opacity-50";
+
+const FIELD_NAMES = Object.keys(
+  superbillSchema.shape,
+) as (keyof SuperbillFormValues)[];
+
+export function SendSuperbillDialog({
+  open,
+  onOpenChange,
+  appointmentId,
+}: SendSuperbillDialogProps) {
+  const prefillQuery = useSuperbillPrefill(appointmentId, open);
+  const previewMutation = usePreviewSuperbill(appointmentId);
+  const sendMutation = useSendSuperbill(appointmentId);
+
+  // Closing mid-send would hide the outcome of an email that may still go
+  // out; keep the dialog open until the request settles.
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen && sendMutation.isPending) {
+      return;
+    }
+
+    if (!nextOpen) {
+      previewMutation.reset();
+      sendMutation.reset();
+    }
+
+    onOpenChange(nextOpen);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>Send Superbill</DialogTitle>
+          <DialogDescription>
+            Review the details, generate a preview, then email the PDF to the
+            patient.
+          </DialogDescription>
+        </DialogHeader>
+
+        {prefillQuery.isPending && (
+          <p className="py-10 text-center text-sm text-[#777777]">
+            Loading superbill details…
+          </p>
+        )}
+
+        {prefillQuery.isError && (
+          <div className="space-y-3 py-6 text-center">
+            <p className="text-sm font-semibold text-[#cc3333]">
+              {prefillQuery.error.message}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => prefillQuery.refetch()}
+              className={secondaryButtonClasses}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {open && prefillQuery.data && (
+          <SuperbillEditor
+            key={prefillQuery.dataUpdatedAt}
+            prefill={prefillQuery.data}
+            previewMutation={previewMutation}
+            sendMutation={sendMutation}
+            onClose={() => handleOpenChange(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type PreviewState = {
+  url: string;
+  /** The exact body that produced this PDF; Send posts it unchanged. */
+  body: SuperbillForm;
+};
+
+function SuperbillEditor({
+  prefill,
+  previewMutation,
+  sendMutation,
+  onClose,
+}: {
+  prefill: SuperbillPrefill;
+  previewMutation: ReturnType<typeof usePreviewSuperbill>;
+  sendMutation: ReturnType<typeof useSendSuperbill>;
+  onClose: () => void;
+}) {
+  const sonographerListId = useId();
+  const physicianListId = useId();
+  const paymentMethodListId = useId();
+
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    setError,
+    control,
+    formState: { errors },
+  } = useForm<SuperbillFormValues>({
+    resolver: zodResolver(superbillSchema),
+    defaultValues: toFormValues(prefill.form),
+    mode: "onTouched",
+  });
+
+  const [total, amountPaid] = useWatch({
+    control,
+    name: ["total", "amount_paid"],
+  });
+
+  // Revoke each preview's object URL once it is replaced or the editor
+  // unmounts (the dialog closed).
+  const previewUrl = preview?.url ?? null;
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  /**
+   * Show a backend error. 422 field errors are put on their fields (and the
+   * form is shown again so they are visible); everything else is a toast
+   * with the backend's detail message.
+   */
+  function handleApiError(error: Error) {
+    toast.error(error.message);
+
+    if (!(error instanceof ApiError) || error.status !== 422) {
+      return;
+    }
+
+    const detail = (error.details as ApiErrorResponse | undefined)?.detail;
+
+    if (!Array.isArray(detail)) {
+      return;
+    }
+
+    let mapped = false;
+
+    for (const item of detail) {
+      const field = item.loc?.at(-1);
+
+      if (
+        typeof field === "string" &&
+        FIELD_NAMES.includes(field as keyof SuperbillFormValues)
+      ) {
+        setError(field as keyof SuperbillFormValues, {
+          type: "server",
+          message: item.msg ?? "Invalid value.",
+        });
+        mapped = true;
+      }
+    }
+
+    if (mapped) {
+      setPreview(null);
+    }
+  }
+
+  const handleGeneratePreview = handleSubmit((values) => {
+    const body = toRequestBody(values);
+
+    previewMutation.mutate(body, {
+      onSuccess: (blob) => {
+        setPreview({ url: URL.createObjectURL(blob), body });
+      },
+      onError: handleApiError,
+    });
+  });
+
+  function handleSend() {
+    if (!preview || sendMutation.isPending) {
+      return;
+    }
+
+    sendMutation.mutate(preview.body, {
+      onSuccess: (result) => {
+        toast.success(
+          `Superbill ${result.invoiceNumber} sent to ${result.toAddress}`,
+        );
+        onClose();
+      },
+      onError: handleApiError,
+    });
+  }
+
+  const previewEmail = preview?.body.email ?? "";
+  const canSend = preview !== null && isValidEmail(previewEmail);
+
+  const interpretingPhysicianField = register("interpreting_physician", {
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      const match = prefill.interpretingPhysicians.find(
+        (physician) => physician.displayName === event.target.value,
+      );
+
+      if (match) {
+        setValue("interpreting_physician_npi", match.npi ?? "", {
+          shouldDirty: true,
+          shouldValidate: true,
+        });
+      }
+    },
+  });
+
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-md bg-[#fbfaf7] px-3 py-2 text-sm">
+        <span>
+          <span className="text-xs font-semibold uppercase text-[#999999]">
+            Invoice number{" "}
+          </span>
+          <span className="font-semibold text-[#2d2d2d]">
+            {prefill.invoiceNumber}
+          </span>
+        </span>
+
+        {prefill.paymentMode && (
+          <span className="text-xs text-[#777777]">
+            Payment mode on record: {prefill.paymentMode}
+          </span>
+        )}
+      </div>
+
+      {prefill.warnings.length > 0 && (
+        <div
+          role="status"
+          className="rounded-md border border-[#f5c97a] bg-[#fff8e6] px-4 py-3 text-sm text-[#7a4b00]"
+        >
+          <p className="font-semibold">Please review before sending:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {prefill.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Hidden rather than unmounted while previewing, so every value is
+          kept exactly as typed when staff go back to edit. */}
+      <form
+        className={cn("space-y-5", preview && "hidden")}
+        onSubmit={handleGeneratePreview}
+        noValidate
+      >
+        <FieldGroup title="Patient">
+          <TextField
+            label="Patient name"
+            required
+            field={register("patient_name")}
+            maxLength={SUPERBILL_MAX_LENGTHS.patient_name}
+            errors={errors}
+            name="patient_name"
+          />
+          <TextField
+            label="Date of birth"
+            placeholder="MM/DD/YYYY"
+            field={register("date_of_birth")}
+            maxLength={SUPERBILL_MAX_LENGTHS.date_of_birth}
+            errors={errors}
+            name="date_of_birth"
+          />
+          <TextField
+            label="Phone"
+            type="tel"
+            field={register("phone")}
+            maxLength={SUPERBILL_MAX_LENGTHS.phone}
+            errors={errors}
+            name="phone"
+          />
+          <TextField
+            label="Email (recipient)"
+            type="email"
+            field={register("email")}
+            maxLength={SUPERBILL_MAX_LENGTHS.email}
+            errors={errors}
+            name="email"
+          />
+          <TextField
+            label="Date of service"
+            type="date"
+            required
+            field={register("date_of_service")}
+            errors={errors}
+            name="date_of_service"
+          />
+        </FieldGroup>
+
+        <FieldGroup title="Service location" columns={1}>
+          <TextField
+            label="Service location"
+            field={register("service_location")}
+            maxLength={SUPERBILL_MAX_LENGTHS.service_location}
+            errors={errors}
+            name="service_location"
+          />
+        </FieldGroup>
+
+        <FieldGroup title="Primary care provider">
+          <TextField
+            label="Name"
+            field={register("pcp_name")}
+            maxLength={SUPERBILL_MAX_LENGTHS.pcp_name}
+            errors={errors}
+            name="pcp_name"
+          />
+          <TextField
+            label="Practice"
+            field={register("pcp_practice")}
+            maxLength={SUPERBILL_MAX_LENGTHS.pcp_practice}
+            errors={errors}
+            name="pcp_practice"
+          />
+          <TextField
+            label="NPI"
+            field={register("pcp_npi")}
+            maxLength={SUPERBILL_MAX_LENGTHS.pcp_npi}
+            errors={errors}
+            name="pcp_npi"
+          />
+          <TextField
+            label="Phone"
+            type="tel"
+            field={register("pcp_phone")}
+            maxLength={SUPERBILL_MAX_LENGTHS.pcp_phone}
+            errors={errors}
+            name="pcp_phone"
+          />
+        </FieldGroup>
+
+        <FieldGroup title="Care team">
+          <TextField
+            label="Exam performed by"
+            placeholder="Pick a sonographer or type a name"
+            list={sonographerListId}
+            field={register("exam_performed_by")}
+            maxLength={SUPERBILL_MAX_LENGTHS.exam_performed_by}
+            errors={errors}
+            name="exam_performed_by"
+          />
+          <TextField
+            label="Interpreting physician"
+            placeholder="Pick a physician or type a name"
+            list={physicianListId}
+            field={interpretingPhysicianField}
+            maxLength={SUPERBILL_MAX_LENGTHS.interpreting_physician}
+            errors={errors}
+            name="interpreting_physician"
+          />
+          <TextField
+            label="Physician NPI"
+            field={register("interpreting_physician_npi")}
+            maxLength={SUPERBILL_MAX_LENGTHS.interpreting_physician_npi}
+            errors={errors}
+            name="interpreting_physician_npi"
+          />
+
+          <datalist id={sonographerListId}>
+            {prefill.sonographers.map((person) => (
+              <option key={person.id} value={person.displayName} />
+            ))}
+          </datalist>
+
+          <datalist id={physicianListId}>
+            {prefill.interpretingPhysicians.map((person) => (
+              <option key={person.id} value={person.displayName} />
+            ))}
+          </datalist>
+        </FieldGroup>
+
+        <FieldGroup title="Service">
+          <TextField
+            label="CPT codes"
+            placeholder="e.g. 76856, 76830"
+            field={register("cpt_codes")}
+            maxLength={SUPERBILL_MAX_LENGTHS.cpt_codes}
+            errors={errors}
+            name="cpt_codes"
+          />
+          <TextField
+            label="Modifier"
+            field={register("modifier")}
+            maxLength={SUPERBILL_MAX_LENGTHS.modifier}
+            errors={errors}
+            name="modifier"
+          />
+          <TextField
+            label="Description"
+            field={register("description")}
+            maxLength={SUPERBILL_MAX_LENGTHS.description}
+            errors={errors}
+            name="description"
+          />
+          <TextField
+            label="ICD-10 codes"
+            placeholder="e.g. R10.2"
+            field={register("icd10_codes")}
+            maxLength={SUPERBILL_MAX_LENGTHS.icd10_codes}
+            errors={errors}
+            name="icd10_codes"
+          />
+          <div className="sm:col-span-2">
+            <TextField
+              label="Diagnosis description"
+              field={register("diagnosis_description")}
+              maxLength={SUPERBILL_MAX_LENGTHS.diagnosis_description}
+              errors={errors}
+              name="diagnosis_description"
+            />
+          </div>
+        </FieldGroup>
+
+        <FieldGroup title="Payment">
+          <TextField
+            label="Total ($)"
+            inputMode="decimal"
+            placeholder="0.00"
+            field={register("total")}
+            errors={errors}
+            name="total"
+          />
+          <TextField
+            label="Amount paid ($)"
+            inputMode="decimal"
+            placeholder="0.00"
+            field={register("amount_paid")}
+            errors={errors}
+            name="amount_paid"
+          />
+          <TextField
+            label="Payment method"
+            placeholder="e.g. CREDIT CARD"
+            list={paymentMethodListId}
+            field={register("payment_method")}
+            maxLength={SUPERBILL_MAX_LENGTHS.payment_method}
+            errors={errors}
+            name="payment_method"
+          />
+          <TextField
+            label="Date paid"
+            type="date"
+            field={register("date_paid")}
+            errors={errors}
+            name="date_paid"
+          />
+
+          <div>
+            <span className="text-xs font-semibold uppercase text-[#999999]">
+              Balance due
+            </span>
+            <p className="mt-1 rounded-md border border-[#e4ddd0] bg-[#f5f5f5] px-3 py-2 text-sm font-semibold text-[#2d2d2d]">
+              {computeBalanceDue(total, amountPaid)}
+            </p>
+          </div>
+
+          <datalist id={paymentMethodListId}>
+            {PAYMENT_METHOD_SUGGESTIONS.map((method) => (
+              <option key={method} value={method} />
+            ))}
+          </datalist>
+        </FieldGroup>
+
+        <DialogFooter>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={previewMutation.isPending}
+            className={secondaryButtonClasses}
+          >
+            Close
+          </button>
+
+          <button
+            type="submit"
+            disabled={previewMutation.isPending}
+            className={primaryButtonClasses}
+          >
+            {previewMutation.isPending
+              ? "Generating preview…"
+              : "Generate Preview"}
+          </button>
+        </DialogFooter>
+      </form>
+
+      {preview && (
+        <div className="space-y-4">
+          <iframe
+            src={preview.url}
+            title={`Superbill ${prefill.invoiceNumber} preview`}
+            className="h-[65vh] w-full rounded-lg border border-[#e4ddd0]"
+          />
+
+          <p className="text-sm text-[#777777]">
+            {canSend ? (
+              <>
+                This PDF will be emailed to{" "}
+                <span className="font-semibold text-[#2d2d2d]">
+                  {previewEmail}
+                </span>
+                .
+              </>
+            ) : (
+              <span className="font-semibold text-[#cc3333]">
+                Add a valid patient email before sending: choose Cancel to
+                edit the form.
+              </span>
+            )}
+          </p>
+
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setPreview(null)}
+              disabled={sendMutation.isPending}
+              className={secondaryButtonClasses}
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!canSend || sendMutation.isPending}
+              className={primaryButtonClasses}
+            >
+              {sendMutation.isPending ? "Sending…" : "Send"}
+            </button>
+          </DialogFooter>
+        </div>
+      )}
+    </>
+  );
+}
+
+function FieldGroup({
+  title,
+  columns = 2,
+  children,
+}: {
+  title: string;
+  columns?: 1 | 2;
+  children: React.ReactNode;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm font-bold text-[#2d2d2d]">{title}</legend>
+
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-4",
+          columns === 2 && "sm:grid-cols-2",
+        )}
+      >
+        {children}
+      </div>
+    </fieldset>
+  );
+}
+
+function TextField({
+  label,
+  name,
+  field,
+  errors,
+  required = false,
+  type = "text",
+  ...inputProps
+}: {
+  label: string;
+  name: keyof SuperbillFormValues;
+  field: UseFormRegisterReturn;
+  errors: FieldErrors<SuperbillFormValues>;
+  required?: boolean;
+} & Pick<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  "type" | "placeholder" | "maxLength" | "list" | "inputMode"
+>) {
+  const id = useId();
+  const error = errors[name]?.message;
+
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className="text-xs font-semibold uppercase text-[#999999]"
+      >
+        {label}
+        {required && <span className="text-[#cc3333]"> *</span>}
+      </label>
+
+      <input
+        id={id}
+        type={type}
+        autoComplete="off"
+        aria-invalid={Boolean(error)}
+        className={cn(
+          inputClasses,
+          error ? "border-[#cc3333]" : "border-[#e4ddd0]",
+        )}
+        {...inputProps}
+        {...field}
+      />
+
+      {error && <p className="mt-1 text-xs text-[#cc3333]">{error}</p>}
+    </div>
+  );
+}
