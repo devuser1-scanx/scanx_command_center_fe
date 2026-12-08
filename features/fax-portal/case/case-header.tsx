@@ -16,6 +16,7 @@ import {
 import { useUpdateCase } from "@/features/fax-portal/hooks/use-case";
 import {
   CALL_LIMIT,
+  parseIcdCodes,
   type CaseDetail,
   type CaseUpdate,
 } from "@/features/fax-portal/types/fax-portal-types";
@@ -39,6 +40,10 @@ type Draft = {
   physician_name: string;
   physician_fax_no: string;
   physician_email: string;
+  diagnosis: string;
+  icd_codes: string;
+  diagnostic_studies: string;
+  ultrasound_exam_type: string;
   clinicId: string;
   examId: string;
 };
@@ -56,6 +61,9 @@ const TEXT_KEYS = [
   "physician_name",
   "physician_fax_no",
   "physician_email",
+  "diagnosis",
+  "diagnostic_studies",
+  "ultrasound_exam_type",
 ] as const;
 
 const GENDERS = ["Male", "Female", "Other"];
@@ -76,6 +84,10 @@ function toDraft(detail: CaseDetail): Draft {
     physician_name: f.physician_name ?? "",
     physician_fax_no: f.physician_fax_no ?? "",
     physician_email: f.physician_email ?? "",
+    diagnosis: f.diagnosis ?? "",
+    icd_codes: (f.icd_codes ?? []).join(", "),
+    diagnostic_studies: f.diagnostic_studies ?? "",
+    ultrasound_exam_type: f.ultrasound_exam_type ?? "",
     clinicId: detail.clinic ? String(detail.clinic.acuity_calendar_id) : "",
     examId: detail.exam_1 ? String(detail.exam_1.acuity_appointment_type_id) : "",
   };
@@ -91,6 +103,11 @@ function buildUpdate(detail: CaseDetail, draft: Draft): CaseUpdate | null {
       update[key] = draft[key].trim() === "" ? null : draft[key].trim();
       changed = true;
     }
+  }
+
+  if (draft.icd_codes.trim() !== saved.icd_codes.trim()) {
+    update.icd_codes = parseIcdCodes(draft.icd_codes);
+    changed = true;
   }
 
   if (draft.clinicId !== saved.clinicId) {
@@ -587,6 +604,72 @@ export function CaseHeader({ detail, onViewFax }: CaseHeaderProps) {
             </Button>
           </div>
         </div>
+
+        {/* From the doctor's order, not asked on the Acuity form, so never
+            highlighted as something to ask the patient. */}
+        <div className="mt-1 border-t border-[#f0ebe2] pt-3 text-[10px] font-semibold uppercase tracking-wide text-[#6b6f78] sm:col-span-2 xl:col-span-4">
+          Clinical details from the referral
+        </div>
+
+        <Field id="cs-diagnosis" label="Diagnosis" className="sm:col-span-2">
+          {(cls) => (
+            <input
+              id="cs-diagnosis"
+              value={draft.diagnosis}
+              disabled={!editable}
+              maxLength={2000}
+              placeholder="Not on the fax"
+              onChange={(e) => set("diagnosis", e.target.value)}
+              className={cls}
+            />
+          )}
+        </Field>
+
+        <Field id="cs-icd" label="ICD codes">
+          {(cls) => (
+            <input
+              id="cs-icd"
+              value={draft.icd_codes}
+              disabled={!editable}
+              placeholder="Not on the fax"
+              onChange={(e) => set("icd_codes", e.target.value)}
+              className={cn(cls, "font-mono")}
+            />
+          )}
+        </Field>
+
+        <Field id="cs-us-type" label="Ultrasound exam type">
+          {(cls) => (
+            <input
+              id="cs-us-type"
+              value={draft.ultrasound_exam_type}
+              disabled={!editable}
+              maxLength={500}
+              placeholder="Not on the fax"
+              title={draft.ultrasound_exam_type}
+              onChange={(e) => set("ultrasound_exam_type", e.target.value)}
+              className={cls}
+            />
+          )}
+        </Field>
+
+        <Field
+          id="cs-studies"
+          label="Diagnostic studies"
+          className="sm:col-span-2 xl:col-span-4"
+        >
+          {(cls) => (
+            <input
+              id="cs-studies"
+              value={draft.diagnostic_studies}
+              disabled={!editable}
+              maxLength={2000}
+              placeholder="Not on the fax"
+              onChange={(e) => set("diagnostic_studies", e.target.value)}
+              className={cls}
+            />
+          )}
+        </Field>
 
         {detail.exam_2 && (
           <p className="text-[11px] text-[#6b6f78] sm:col-span-2 xl:col-span-4">

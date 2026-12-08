@@ -16,10 +16,11 @@ import {
 } from "@/features/fax-portal/hooks/use-acuity";
 import { useUpdateIntake } from "@/features/fax-portal/hooks/use-intake";
 import { useMoveReferral } from "@/features/fax-portal/hooks/use-referral-actions";
-import type {
-  AcuityAppointmentType,
-  IntakeDetail,
-  IntakeUpdate,
+import {
+  parseIcdCodes,
+  type AcuityAppointmentType,
+  type IntakeDetail,
+  type IntakeUpdate,
 } from "@/features/fax-portal/types/fax-portal-types";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +35,12 @@ type Draft = {
   last_name: string;
   dob: string;
   phone: string;
+  email: string;
   gender: string;
+  diagnosis: string;
+  icd_codes: string;
+  diagnostic_studies: string;
+  ultrasound_exam_type: string;
   physician_name: string;
   physician_fax_no: string;
   address: string;
@@ -61,7 +67,12 @@ function savedDraft(detail: IntakeDetail): Draft {
     last_name: f.last_name ?? "",
     dob: f.dob ?? "",
     phone: f.phone ?? "",
+    email: f.email ?? "",
     gender: f.gender ?? "",
+    diagnosis: f.diagnosis ?? "",
+    icd_codes: (f.icd_codes ?? []).join(", "),
+    diagnostic_studies: f.diagnostic_studies ?? "",
+    ultrasound_exam_type: f.ultrasound_exam_type ?? "",
     physician_name: f.physician_name ?? "",
     physician_fax_no: f.physician_fax_no ?? "",
     address: f.address ?? "",
@@ -118,7 +129,11 @@ function buildUpdate(detail: IntakeDetail, draft: Draft): IntakeUpdate | null {
     "last_name",
     "dob",
     "phone",
+    "email",
     "gender",
+    "diagnosis",
+    "diagnostic_studies",
+    "ultrasound_exam_type",
     "physician_name",
     "physician_fax_no",
     "address",
@@ -129,6 +144,11 @@ function buildUpdate(detail: IntakeDetail, draft: Draft): IntakeUpdate | null {
       update[key] = blankToNull(draft[key]);
       changed = true;
     }
+  }
+
+  if (draft.icd_codes.trim() !== saved.icd_codes.trim()) {
+    update.icd_codes = parseIcdCodes(draft.icd_codes);
+    changed = true;
   }
 
   if (draft.clinicId !== saved.clinicId) {
@@ -496,6 +516,20 @@ export function IntakeForm({ detail, onDone }: IntakeFormProps) {
           />
         </Field>
 
+        <Field label="Patient email" htmlFor="ir-email">
+          <input
+            id="ir-email"
+            type="text"
+            inputMode="email"
+            value={draft.email}
+            disabled={!editable}
+            maxLength={150}
+            placeholder="Not on the fax"
+            onChange={(e) => set("email", e.target.value)}
+            className={FIELD_CLASS}
+          />
+        </Field>
+
         <Field label="Gender" htmlFor="ir-gender">
           <select
             id="ir-gender"
@@ -543,6 +577,55 @@ export function IntakeForm({ detail, onDone }: IntakeFormProps) {
               No summary from Comprehend.
             </div>
           )}
+        </Field>
+
+        <Field label="Diagnosis" htmlFor="ir-diagnosis">
+          <textarea
+            id="ir-diagnosis"
+            rows={2}
+            value={draft.diagnosis}
+            disabled={!editable}
+            maxLength={2000}
+            placeholder="Not on the fax"
+            onChange={(e) => set("diagnosis", e.target.value)}
+            className={cn(FIELD_CLASS, "resize-y")}
+          />
+        </Field>
+
+        <Field label="ICD codes" htmlFor="ir-icd" hint="Separate codes with commas.">
+          <input
+            id="ir-icd"
+            value={draft.icd_codes}
+            disabled={!editable}
+            placeholder="Not on the fax"
+            onChange={(e) => set("icd_codes", e.target.value)}
+            className={FIELD_CLASS}
+          />
+        </Field>
+
+        <Field label="Diagnostic studies" htmlFor="ir-studies">
+          <textarea
+            id="ir-studies"
+            rows={2}
+            value={draft.diagnostic_studies}
+            disabled={!editable}
+            maxLength={2000}
+            placeholder="Not on the fax"
+            onChange={(e) => set("diagnostic_studies", e.target.value)}
+            className={cn(FIELD_CLASS, "resize-y")}
+          />
+        </Field>
+
+        <Field label="Ultrasound exam type" htmlFor="ir-us-type">
+          <input
+            id="ir-us-type"
+            value={draft.ultrasound_exam_type}
+            disabled={!editable}
+            maxLength={500}
+            placeholder="Not on the fax"
+            onChange={(e) => set("ultrasound_exam_type", e.target.value)}
+            className={FIELD_CLASS}
+          />
         </Field>
 
         <Field

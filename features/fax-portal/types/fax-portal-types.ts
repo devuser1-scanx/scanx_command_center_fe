@@ -187,7 +187,22 @@ export type IntakeFields = {
   /** One of Exam 1's reason options, and the free text written beside it. */
   reason: string | null;
   reason_other: string | null;
+  /** Clinical details from the doctor's order. */
+  diagnosis: string | null;
+  diagnostic_studies: string | null;
+  icd_codes: string[] | null;
+  ultrasound_exam_type: string | null;
 };
+
+/** The codes typed as "R74.8, K76.0"; null when there are none. */
+export function parseIcdCodes(value: string): string[] | null {
+  const codes = value
+    .split(/[,;]/)
+    .map((code) => code.trim())
+    .filter(Boolean);
+
+  return codes.length > 0 ? codes : null;
+}
 
 export type ClinicChoice = {
   acuity_calendar_id: number;
@@ -243,6 +258,11 @@ export type IntakeUpdate = {
   address?: string | null;
   reason?: string | null;
   reason_other?: string | null;
+  email?: string | null;
+  diagnosis?: string | null;
+  diagnostic_studies?: string | null;
+  icd_codes?: string[] | null;
+  ultrasound_exam_type?: string | null;
   acuity_calendar_id?: number | null;
   exam_1_id?: number | null;
   exam_1_fax_text?: string | null;
@@ -407,7 +427,6 @@ export type CaseDetail = {
 
 /** Case edits reuse the intake update shape, plus the reason fields. */
 export type CaseUpdate = IntakeUpdate & {
-  email?: string | null;
   physician_email?: string | null;
   reason?: string | null;
   reason_other?: string | null;
