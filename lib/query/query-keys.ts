@@ -5,6 +5,8 @@ export const queryKeys = {
       ["patients", "profile", appointmentId] as const,
     imageInvoice: (appointmentId: string) =>
       ["patients", "image-invoice", appointmentId] as const,
+    superbillPrefill: (appointmentId: string) =>
+      ["patients", "superbill-prefill", appointmentId] as const,
   },
 
   dashboard: {

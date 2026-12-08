@@ -1,6 +1,6 @@
 // features/patients/api/patients-api.ts
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, apiRequestBlob } from "@/lib/api/client";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import type { TimelineAppointment } from "@/features/dashboard/admin/timeline-utils";
 
@@ -889,4 +889,182 @@ export async function sendImageInvoice(
   );
 
   return mapImageInvoice(response);
+}
+
+/**
+ * The superbill: a paid-invoice PDF the patient can submit to their insurer.
+ *
+ * The form is sent to the backend exactly as typed, in its snake_case wire
+ * shape, because preview and send must receive the identical body (the PDF
+ * is deterministic for a given form, so the emailed attachment then matches
+ * what staff previewed). Decimals travel as strings like "124.00".
+ */
+export type SuperbillForm = {
+  patient_name: string;
+  date_of_birth: string;
+  phone: string;
+  email: string;
+  date_of_service: string;
+  service_location: string;
+  pcp_name: string;
+  pcp_practice: string;
+  pcp_npi: string;
+  pcp_phone: string;
+  exam_performed_by: string;
+  interpreting_physician: string;
+  interpreting_physician_npi: string;
+  cpt_codes: string;
+  modifier: string;
+  description: string;
+  icd10_codes: string;
+  diagnosis_description: string;
+  total: string;
+  amount_paid: string;
+  payment_method: string;
+  date_paid: string | null;
+};
+
+export type SuperbillClinician = {
+  id: number;
+  role: string;
+  displayName: string;
+  npi: string | null;
+};
+
+export type SuperbillPrefill = {
+  appointmentId: string;
+  invoiceNumber: string;
+  paymentMode: string | null;
+  form: SuperbillForm;
+  warnings: string[];
+  sonographers: SuperbillClinician[];
+  interpretingPhysicians: SuperbillClinician[];
+};
+
+export type SendSuperbillResult = {
+  invoiceNumber: string;
+  toAddress: string;
+  gmailMessageId: string;
+  sentAt: string;
+};
+
+type ApiSuperbillClinician = {
+  id: number;
+  role: string;
+  display_name: string;
+  npi: string | null;
+};
+
+/** Every field may come back null from the prefill; the form uses "". */
+type ApiSuperbillForm = {
+  [K in keyof SuperbillForm]: string | number | null;
+};
+
+type ApiSuperbillPrefillResponse = {
+  appointment_id: string;
+  invoice_number: string;
+  payment_mode: string | null;
+  form: ApiSuperbillForm;
+  warnings: string[] | null;
+  sonographers: ApiSuperbillClinician[] | null;
+  interpreting_physicians: ApiSuperbillClinician[] | null;
+};
+
+type ApiSendSuperbillResponse = {
+  invoice_number: string;
+  to_address: string;
+  gmail_message_id: string;
+  sent_at: string;
+};
+
+function mapSuperbillClinician(
+  item: ApiSuperbillClinician,
+): SuperbillClinician {
+  return {
+    id: item.id,
+    role: item.role,
+    displayName: item.display_name,
+    npi: item.npi,
+  };
+}
+
+function toText(value: string | number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function mapSuperbillForm(form: ApiSuperbillForm): SuperbillForm {
+  return {
+    patient_name: toText(form.patient_name),
+    date_of_birth: toText(form.date_of_birth),
+    phone: toText(form.phone),
+    email: toText(form.email),
+    date_of_service: toText(form.date_of_service),
+    service_location: toText(form.service_location),
+    pcp_name: toText(form.pcp_name),
+    pcp_practice: toText(form.pcp_practice),
+    pcp_npi: toText(form.pcp_npi),
+    pcp_phone: toText(form.pcp_phone),
+    exam_performed_by: toText(form.exam_performed_by),
+    interpreting_physician: toText(form.interpreting_physician),
+    interpreting_physician_npi: toText(form.interpreting_physician_npi),
+    cpt_codes: toText(form.cpt_codes),
+    modifier: toText(form.modifier),
+    description: toText(form.description),
+    icd10_codes: toText(form.icd10_codes),
+    diagnosis_description: toText(form.diagnosis_description),
+    total: toText(form.total),
+    amount_paid: toText(form.amount_paid),
+    payment_method: toText(form.payment_method),
+    date_paid: form.date_paid ? String(form.date_paid) : null,
+  };
+}
+
+export async function getSuperbillPrefill(
+  appointmentId: string,
+): Promise<SuperbillPrefill> {
+  const response = await apiClient.get<ApiSuperbillPrefillResponse>(
+    API_ENDPOINTS.patients.superbillPrefill(appointmentId),
+  );
+
+  return {
+    appointmentId: response.appointment_id,
+    invoiceNumber: response.invoice_number,
+    paymentMode: response.payment_mode,
+    form: mapSuperbillForm(response.form),
+    warnings: response.warnings ?? [],
+    sonographers: (response.sonographers ?? []).map(mapSuperbillClinician),
+    interpretingPhysicians: (response.interpreting_physicians ?? []).map(
+      mapSuperbillClinician,
+    ),
+  };
+}
+
+/** Renders the superbill PDF for the given form (nothing is sent). */
+export async function previewSuperbill(
+  appointmentId: string,
+  form: SuperbillForm,
+): Promise<Blob> {
+  return apiRequestBlob(API_ENDPOINTS.patients.superbillPreview(appointmentId), {
+    method: "POST",
+    body: form,
+    headers: { Accept: "application/pdf" },
+  });
+}
+
+/** Emails the superbill PDF to form.email. Each call sends another email. */
+export async function sendSuperbill(
+  appointmentId: string,
+  form: SuperbillForm,
+): Promise<SendSuperbillResult> {
+  const response = await apiClient.post<ApiSendSuperbillResponse>(
+    API_ENDPOINTS.patients.superbillSend(appointmentId),
+    form,
+  );
+
+  return {
+    invoiceNumber: response.invoice_number,
+    toAddress: response.to_address,
+    gmailMessageId: response.gmail_message_id,
+    sentAt: response.sent_at,
+  };
 }

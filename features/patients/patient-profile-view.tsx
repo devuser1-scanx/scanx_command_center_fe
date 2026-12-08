@@ -24,6 +24,7 @@ import {
   SendSmsDialog,
   type SmsPurpose,
 } from "@/features/patients/send-sms-dialog";
+import { SendSuperbillDialog } from "@/features/patients/send-superbill-dialog";
 import { getStatusClasses } from "@/features/dashboard/admin/timeline-utils";
 import { usePermission } from "@/hooks/use-permission";
 import { PERMISSIONS } from "@/lib/constants/permissions";
@@ -120,6 +121,7 @@ export function PatientProfileView({
   const [isMailDialogOpen, setIsMailDialogOpen] = useState(false);
   const [mailPurpose, setMailPurpose] = useState<MailPurpose>("report");
   const [smsPurpose, setSmsPurpose] = useState<SmsPurpose | null>(null);
+  const [isSuperbillDialogOpen, setIsSuperbillDialogOpen] = useState(false);
   const [isManualCheckInDialogOpen, setIsManualCheckInDialogOpen] =
     useState(false);
   const [visitsPage, setVisitsPage] = useState(1);
@@ -370,6 +372,12 @@ export function PatientProfileView({
               onClick={handleImageInvoiceClick}
             />
           )}
+
+          <ActionButton
+            label="Send Superbill"
+            className="bg-[#1e40af] hover:bg-[#1e3a8a]"
+            onClick={() => setIsSuperbillDialogOpen(true)}
+          />
 
           <ActionButton
             label="Directions"
@@ -838,6 +846,12 @@ export function PatientProfileView({
         patientName={profile.patient}
         dob={profile.intake?.dob ?? null}
         examType={selectedVisit?.exam ?? null}
+      />
+
+      <SendSuperbillDialog
+        open={isSuperbillDialogOpen}
+        onOpenChange={setIsSuperbillDialogOpen}
+        appointmentId={profile.selectedAppointmentId}
       />
 
       <SendSmsDialog
