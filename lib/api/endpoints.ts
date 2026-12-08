@@ -113,6 +113,18 @@ export const API_ENDPOINTS = {
     /** GET: the latest image invoice for the appointment. POST: send one. */
     imageInvoice: (patientId: string) =>
       `/patients/${encodeURIComponent(patientId)}/image-invoice`,
+
+    /** GET: suggested superbill values for the appointment. */
+    superbillPrefill: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/superbill/prefill`,
+
+    /** POST a SuperbillForm: returns the rendered PDF. */
+    superbillPreview: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/superbill/preview`,
+
+    /** POST a SuperbillForm: emails the PDF to the form's email. */
+    superbillSend: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/superbill/send`,
   },
 
   reports: {

@@ -333,10 +333,13 @@ export async function apiRequest<T>(
  * Bypasses parseSuccessResponse (which assumes JSON/text), but still
  * attaches the bearer token and retries once on a 401 exactly like
  * executeRequest does for JSON requests.
+ *
+ * Defaults to GET; pass method "POST" and a body (plain objects are sent
+ * as JSON) for endpoints that render a file from request data.
  */
 export async function apiRequestBlob(
   endpoint: string,
-  options: Omit<ApiRequestOptions, "method" | "body"> = {},
+  options: ApiRequestOptions = {},
   hasRetried = false,
 ): Promise<Blob> {
   const headers = createHeaders(options);
@@ -346,8 +349,9 @@ export async function apiRequestBlob(
   try {
     response = await fetch(buildUrl(endpoint), {
       ...options,
-      method: "GET",
+      method: options.method ?? "GET",
       headers,
+      body: serializeBody(options.body),
       credentials: options.credentials ?? "include",
     });
   } catch (error) {
