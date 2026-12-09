@@ -125,6 +125,10 @@ export const API_ENDPOINTS = {
     /** POST a SuperbillForm: emails the PDF to the form's email. */
     superbillSend: (patientId: string) =>
       `/patients/${encodeURIComponent(patientId)}/superbill/send`,
+
+    /** GET ?name=&npi=&state=&city=: NPI Registry (NPPES) lookup for the PCP. */
+    superbillPcpSearch: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/superbill/pcp-search`,
   },
 
   reports: {

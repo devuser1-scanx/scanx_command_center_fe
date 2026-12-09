@@ -1068,3 +1068,85 @@ export async function sendSuperbill(
     sentAt: response.sent_at,
   };
 }
+
+/** What to look up in the NPI Registry. An npi, when given, wins over name. */
+export type PcpSearchParams = {
+  name: string;
+  npi: string;
+  /** 2-letter code; "" searches all states. */
+  state: string;
+  city: string;
+};
+
+export type PcpSearchResultItem = {
+  npi: string;
+  kind: "individual" | "organization";
+  displayName: string;
+  credential: string | null;
+  specialty: string | null;
+  phone: string | null;
+  address: string | null;
+};
+
+export type PcpSearchResult = {
+  searched: string;
+  results: PcpSearchResultItem[];
+  truncated: boolean;
+  message: string | null;
+};
+
+type ApiPcpSearchResultItem = {
+  npi: string;
+  kind: "individual" | "organization";
+  display_name: string;
+  credential: string | null;
+  specialty: string | null;
+  phone: string | null;
+  address: string | null;
+};
+
+type ApiPcpSearchResponse = {
+  searched: string;
+  results: ApiPcpSearchResultItem[];
+  truncated: boolean;
+  message: string | null;
+};
+
+export async function searchSuperbillPcp(
+  appointmentId: string,
+  params: PcpSearchParams,
+): Promise<PcpSearchResult> {
+  const query = new URLSearchParams();
+
+  if (params.npi) {
+    query.set("npi", params.npi);
+  } else {
+    query.set("name", params.name);
+  }
+
+  // Always sent: "" means all states, while leaving it out means TX.
+  query.set("state", params.state);
+
+  if (params.city) {
+    query.set("city", params.city);
+  }
+
+  const response = await apiClient.get<ApiPcpSearchResponse>(
+    `${API_ENDPOINTS.patients.superbillPcpSearch(appointmentId)}?${query.toString()}`,
+  );
+
+  return {
+    searched: response.searched,
+    results: response.results.map((item) => ({
+      npi: item.npi,
+      kind: item.kind,
+      displayName: item.display_name,
+      credential: item.credential,
+      specialty: item.specialty,
+      phone: item.phone,
+      address: item.address,
+    })),
+    truncated: response.truncated,
+    message: response.message,
+  };
+}

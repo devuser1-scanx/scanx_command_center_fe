@@ -21,9 +21,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type {
+  PcpSearchResultItem,
   SuperbillForm,
   SuperbillPrefill,
 } from "@/features/patients/api/patients-api";
+import { PcpRegistrySearch } from "@/features/patients/pcp-registry-search";
 import {
   usePreviewSuperbill,
   useSendSuperbill,
@@ -168,10 +170,16 @@ function SuperbillEditor({
     mode: "onTouched",
   });
 
-  const [total, amountPaid] = useWatch({
+  const [total, amountPaid, pcpName] = useWatch({
     control,
-    name: ["total", "amount_paid"],
+    name: ["total", "amount_paid", "pcp_name"],
   });
+
+  // The PCP name may come from the patient's intake form (often the
+  // referring doctor, not the PCP). Flag it until staff change it.
+  const prefilledPcpName = prefill.form.pcp_name.trim();
+  const showPcpIntakeHint =
+    prefilledPcpName !== "" && pcpName.trim() === prefilledPcpName;
 
   // Revoke each preview's object URL once it is replaced or the editor
   // unmounts (the dialog closed).
@@ -254,6 +262,30 @@ function SuperbillEditor({
 
   const previewEmail = preview?.body.email ?? "";
   const canSend = preview !== null && isValidEmail(previewEmail);
+
+  /** A picked NPI Registry result overwrites name, NPI and (if known) phone. */
+  function handlePickPcp(result: PcpSearchResultItem) {
+    const options = { shouldDirty: true, shouldValidate: true };
+
+    setValue(
+      "pcp_name",
+      result.displayName.slice(0, SUPERBILL_MAX_LENGTHS.pcp_name),
+      options,
+    );
+    setValue(
+      "pcp_npi",
+      result.npi.slice(0, SUPERBILL_MAX_LENGTHS.pcp_npi),
+      options,
+    );
+
+    if (result.phone) {
+      setValue(
+        "pcp_phone",
+        result.phone.slice(0, SUPERBILL_MAX_LENGTHS.pcp_phone),
+        options,
+      );
+    }
+  }
 
   const interpretingPhysicianField = register("interpreting_physician", {
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -364,13 +396,24 @@ function SuperbillEditor({
         </FieldGroup>
 
         <FieldGroup title="Primary care provider">
-          <TextField
-            label="Name"
-            field={register("pcp_name")}
-            maxLength={SUPERBILL_MAX_LENGTHS.pcp_name}
-            errors={errors}
-            name="pcp_name"
-          />
+          <PcpRegistrySearch
+            appointmentId={prefill.appointmentId}
+            pcpName={pcpName}
+            onPick={handlePickPcp}
+          >
+            <TextField
+              label="Name"
+              hint={
+                showPcpIntakeHint
+                  ? "From intake form, please verify"
+                  : undefined
+              }
+              field={register("pcp_name")}
+              maxLength={SUPERBILL_MAX_LENGTHS.pcp_name}
+              errors={errors}
+              name="pcp_name"
+            />
+          </PcpRegistrySearch>
           <TextField
             label="Practice"
             field={register("pcp_practice")}
@@ -630,6 +673,7 @@ function TextField({
   field,
   errors,
   required = false,
+  hint,
   type = "text",
   ...inputProps
 }: {
@@ -638,6 +682,8 @@ function TextField({
   field: UseFormRegisterReturn;
   errors: FieldErrors<SuperbillFormValues>;
   required?: boolean;
+  /** A short note shown beside the label. */
+  hint?: string;
 } & Pick<
   React.InputHTMLAttributes<HTMLInputElement>,
   "type" | "placeholder" | "maxLength" | "list" | "inputMode"
@@ -653,6 +699,11 @@ function TextField({
       >
         {label}
         {required && <span className="text-[#cc3333]"> *</span>}
+        {hint && (
+          <span className="ml-2 rounded-full bg-[#fff8e6] px-2 py-0.5 text-[10px] font-semibold normal-case text-[#7a4b00]">
+            {hint}
+          </span>
+        )}
       </label>
 
       <input
