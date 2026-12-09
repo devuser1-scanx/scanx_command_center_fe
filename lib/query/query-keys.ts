@@ -7,6 +7,10 @@ export const queryKeys = {
       ["patients", "image-invoice", appointmentId] as const,
     superbillPrefill: (appointmentId: string) =>
       ["patients", "superbill-prefill", appointmentId] as const,
+    superbillPcpSearch: (
+      appointmentId: string,
+      params: { name: string; npi: string; state: string; city: string },
+    ) => ["patients", "superbill-pcp-search", appointmentId, params] as const,
   },
 
   dashboard: {

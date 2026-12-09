@@ -5,7 +5,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   getSuperbillPrefill,
   previewSuperbill,
+  searchSuperbillPcp,
   sendSuperbill,
+  type PcpSearchParams,
+  type PcpSearchResult,
   type SendSuperbillResult,
   type SuperbillForm,
   type SuperbillPrefill,
@@ -63,5 +66,39 @@ export function useSendSuperbill(appointmentId: string) {
         throw normalizeApiError(error, "Unable to send the superbill.");
       }
     },
+  });
+}
+
+/**
+ * NPI Registry lookup for the PCP. Runs only for a submitted search (params
+ * not null); each distinct query is cached for a few minutes, so repeating
+ * a search is instant. Not retried: a 422 is the user's input, and on a 502
+ * staff can retry or type the details in.
+ */
+export function usePcpSearch(
+  appointmentId: string,
+  params: PcpSearchParams | null,
+) {
+  return useQuery<PcpSearchResult, Error>({
+    queryKey: queryKeys.patients.superbillPcpSearch(
+      appointmentId,
+      params ?? { name: "", npi: "", state: "", city: "" },
+    ),
+
+    queryFn: async () => {
+      try {
+        return await searchSuperbillPcp(appointmentId, params!);
+      } catch (error) {
+        throw normalizeApiError(
+          error,
+          "The NPI Registry search failed. Try again, or enter the PCP details manually.",
+        );
+      }
+    },
+
+    enabled: params !== null && Boolean(appointmentId),
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
