@@ -892,6 +892,43 @@ export async function sendImageInvoice(
 }
 
 /**
+ * "Notify sonographer to send images": the notification service posts its
+ * "Send Images to Patient" card in Google Chat.
+ * status: posted (new card) | already_open (an earlier card is still open)
+ */
+export type ImageRequest = {
+  status: "posted" | "already_open";
+  appointmentId: string;
+  deliveryId: number | null;
+  patient: string | null;
+  cardPostedAt: string | null;
+};
+
+type ApiImageRequest = {
+  status: "posted" | "already_open";
+  appointment_id: string;
+  delivery_id: number | null;
+  patient: string | null;
+  card_posted_at: string | null;
+};
+
+export async function requestSonographerImages(
+  appointmentId: string,
+): Promise<ImageRequest> {
+  const response = await apiClient.post<ApiImageRequest>(
+    API_ENDPOINTS.patients.imageRequest(appointmentId),
+  );
+
+  return {
+    status: response.status,
+    appointmentId: response.appointment_id,
+    deliveryId: response.delivery_id,
+    patient: response.patient,
+    cardPostedAt: response.card_posted_at,
+  };
+}
+
+/**
  * The superbill: a paid-invoice PDF the patient can submit to their insurer.
  *
  * The form is sent to the backend exactly as typed, in its snake_case wire

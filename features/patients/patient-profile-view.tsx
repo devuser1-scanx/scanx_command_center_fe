@@ -14,6 +14,7 @@ import {
 import { useImageInvoice } from "@/features/patients/hooks/use-image-invoice";
 import { useManualCheckIn } from "@/features/patients/hooks/use-manual-check-in";
 import { usePatientProfile } from "@/features/patients/hooks/use-patient-profile";
+import { useRequestSonographerImages } from "@/features/patients/hooks/use-request-sonographer-images";
 import { useSendImageInvoice } from "@/features/patients/hooks/use-send-image-invoice";
 import { SendFaxDialog } from "@/features/patients/send-fax-dialog";
 import {
@@ -114,6 +115,14 @@ export function PatientProfileView({
     canSendImageInvoice,
   );
   const sendImageInvoiceMutation = useSendImageInvoice(appointmentId);
+
+  const canRequestImages = hasPermission(
+    PERMISSIONS.PATIENTS_IMAGE_REQUEST,
+  );
+  const requestImagesMutation =
+    useRequestSonographerImages(appointmentId);
+  const [isImageRequestDialogOpen, setIsImageRequestDialogOpen] =
+    useState(false);
 
   const [isImageInvoiceDialogOpen, setIsImageInvoiceDialogOpen] =
     useState(false);
@@ -268,6 +277,30 @@ export function PatientProfileView({
     }
   }
 
+  async function handleRequestImages() {
+    try {
+      const result = await requestImagesMutation.mutateAsync();
+
+      setIsImageRequestDialogOpen(false);
+
+      if (result.status === "already_open") {
+        toast.info(
+          `There's already an open request for this patient (posted ${formatDateTime(result.cardPostedAt)}).`,
+        );
+        return;
+      }
+
+      toast.success("Request sent to the sonographer in Google Chat.");
+    } catch (error) {
+      setIsImageRequestDialogOpen(false);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to notify the sonographer.",
+      );
+    }
+  }
+
   const totalVisitPages = Math.max(
     1,
     Math.ceil(profile.visits.length / VISITS_PER_PAGE),
@@ -370,6 +403,19 @@ export function PatientProfileView({
               label="Send Image Invoice ($45)"
               className="bg-[#0d9488] hover:bg-[#0f766e]"
               onClick={handleImageInvoiceClick}
+            />
+          )}
+
+          {canRequestImages && (
+            <ActionButton
+              label={
+                requestImagesMutation.isPending
+                  ? "Notifying…"
+                  : "Notify sonographer to send images"
+              }
+              className="bg-[#0369a1] hover:bg-[#075985]"
+              disabled={requestImagesMutation.isPending}
+              onClick={() => setIsImageRequestDialogOpen(true)}
             />
           )}
 
@@ -826,6 +872,17 @@ export function PatientProfileView({
         pendingLabel="Sending…"
         isPending={sendImageInvoiceMutation.isPending}
         onConfirm={handleSendImageInvoice}
+      />
+
+      <ConfirmDialog
+        open={isImageRequestDialogOpen}
+        onOpenChange={setIsImageRequestDialogOpen}
+        title="Notify Sonographer"
+        description={`Post a "Send Images to Patient" card in Google Chat asking the sonographer to send ${profile.patient}'s ultrasound images (appointment ${appointmentId})? This works whether or not the report has been sent or the images paid for.`}
+        confirmLabel="Notify Sonographer"
+        pendingLabel="Notifying…"
+        isPending={requestImagesMutation.isPending}
+        onConfirm={handleRequestImages}
       />
 
       <SendFaxDialog

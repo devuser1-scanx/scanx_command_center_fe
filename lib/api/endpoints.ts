@@ -114,6 +114,10 @@ export const API_ENDPOINTS = {
     imageInvoice: (patientId: string) =>
       `/patients/${encodeURIComponent(patientId)}/image-invoice`,
 
+    /** POST: notify the sonographer (Google Chat) to send the images. */
+    imageRequest: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/image-request`,
+
     /** GET: suggested superbill values for the appointment. */
     superbillPrefill: (patientId: string) =>
       `/patients/${encodeURIComponent(patientId)}/superbill/prefill`,

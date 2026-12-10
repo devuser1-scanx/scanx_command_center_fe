@@ -5,6 +5,7 @@ export const PERMISSIONS = {
   CALLS_CREATE: "calls.create",
   MESSAGES_SEND: "messages.send",
   PATIENTS_IMAGE_INVOICE: "patients.image_invoice",
+  PATIENTS_IMAGE_REQUEST: "patients.image_request",
 } as const;
 
 /**
