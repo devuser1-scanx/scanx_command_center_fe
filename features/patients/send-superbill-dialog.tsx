@@ -512,6 +512,7 @@ function SuperbillEditor({
           <div className="sm:col-span-2">
             <TextField
               label="Diagnosis description"
+              rows={3}
               field={register("diagnosis_description")}
               maxLength={SUPERBILL_MAX_LENGTHS.diagnosis_description}
               errors={errors}
@@ -674,6 +675,7 @@ function TextField({
   errors,
   required = false,
   hint,
+  rows,
   type = "text",
   ...inputProps
 }: {
@@ -684,6 +686,8 @@ function TextField({
   required?: boolean;
   /** A short note shown beside the label. */
   hint?: string;
+  /** Renders a textarea with this many rows instead of an input. */
+  rows?: number;
 } & Pick<
   React.InputHTMLAttributes<HTMLInputElement>,
   "type" | "placeholder" | "maxLength" | "list" | "inputMode"
@@ -706,18 +710,34 @@ function TextField({
         )}
       </label>
 
-      <input
-        id={id}
-        type={type}
-        autoComplete="off"
-        aria-invalid={Boolean(error)}
-        className={cn(
-          inputClasses,
-          error ? "border-[#cc3333]" : "border-[#e4ddd0]",
-        )}
-        {...inputProps}
-        {...field}
-      />
+      {rows ? (
+        <textarea
+          id={id}
+          rows={rows}
+          aria-invalid={Boolean(error)}
+          className={cn(
+            inputClasses,
+            "resize-y",
+            error ? "border-[#cc3333]" : "border-[#e4ddd0]",
+          )}
+          placeholder={inputProps.placeholder}
+          maxLength={inputProps.maxLength}
+          {...field}
+        />
+      ) : (
+        <input
+          id={id}
+          type={type}
+          autoComplete="off"
+          aria-invalid={Boolean(error)}
+          className={cn(
+            inputClasses,
+            error ? "border-[#cc3333]" : "border-[#e4ddd0]",
+          )}
+          {...inputProps}
+          {...field}
+        />
+      )}
 
       {error && <p className="mt-1 text-xs text-[#cc3333]">{error}</p>}
     </div>
