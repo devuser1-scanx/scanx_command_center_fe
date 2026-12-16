@@ -133,6 +133,10 @@ export const API_ENDPOINTS = {
     /** GET ?name=&npi=&state=&city=: NPI Registry (NPPES) lookup for the PCP. */
     superbillPcpSearch: (patientId: string) =>
       `/patients/${encodeURIComponent(patientId)}/superbill/pcp-search`,
+
+    /** GET: the likely ICD-10 codes for the appointment's exam. */
+    superbillIcd10Options: (patientId: string) =>
+      `/patients/${encodeURIComponent(patientId)}/superbill/icd10-options`,
   },
 
   reports: {

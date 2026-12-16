@@ -3,10 +3,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
+  getSuperbillIcd10Options,
   getSuperbillPrefill,
   previewSuperbill,
   searchSuperbillPcp,
   sendSuperbill,
+  type Icd10Options,
   type PcpSearchParams,
   type PcpSearchResult,
   type SendSuperbillResult,
@@ -66,6 +68,31 @@ export function useSendSuperbill(appointmentId: string) {
         throw normalizeApiError(error, "Unable to send the superbill.");
       }
     },
+  });
+}
+
+/**
+ * The ICD-10 codes to choose from for this exam. Loaded once per opening of
+ * the superbill dialog (when staff first ask for it), then kept until the
+ * dialog closes. Not retried: the picker shows the error with a retry.
+ */
+export function useIcd10Options(appointmentId: string, enabled: boolean) {
+  return useQuery<Icd10Options, Error>({
+    queryKey: queryKeys.patients.superbillIcd10Options(appointmentId),
+
+    queryFn: async () => {
+      try {
+        return await getSuperbillIcd10Options(appointmentId);
+      } catch (error) {
+        throw normalizeApiError(error, "Unable to load the ICD-10 codes.");
+      }
+    },
+
+    enabled: enabled && Boolean(appointmentId),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 

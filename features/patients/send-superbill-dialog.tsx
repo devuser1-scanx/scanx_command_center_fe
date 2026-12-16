@@ -25,6 +25,7 @@ import type {
   SuperbillForm,
   SuperbillPrefill,
 } from "@/features/patients/api/patients-api";
+import { Icd10CodePicker } from "@/features/patients/icd10-code-picker";
 import { PcpRegistrySearch } from "@/features/patients/pcp-registry-search";
 import {
   usePreviewSuperbill,
@@ -170,9 +171,15 @@ function SuperbillEditor({
     mode: "onTouched",
   });
 
-  const [total, amountPaid, pcpName] = useWatch({
+  const [total, amountPaid, pcpName, icd10Codes, diagnosis] = useWatch({
     control,
-    name: ["total", "amount_paid", "pcp_name"],
+    name: [
+      "total",
+      "amount_paid",
+      "pcp_name",
+      "icd10_codes",
+      "diagnosis_description",
+    ],
   });
 
   // The PCP name may come from the patient's intake form (often the
@@ -285,6 +292,14 @@ function SuperbillEditor({
         options,
       );
     }
+  }
+
+  /** The ICD-10 picker writes the codes and their descriptions together. */
+  function handleApplyIcd10(codes: string, description: string) {
+    const options = { shouldDirty: true, shouldValidate: true };
+
+    setValue("icd10_codes", codes, options);
+    setValue("diagnosis_description", description, options);
   }
 
   const interpretingPhysicianField = register("interpreting_physician", {
@@ -494,21 +509,31 @@ function SuperbillEditor({
             errors={errors}
             name="modifier"
           />
-          <TextField
-            label="Description"
-            field={register("description")}
-            maxLength={SUPERBILL_MAX_LENGTHS.description}
-            errors={errors}
-            name="description"
-          />
-          <TextField
-            label="ICD-10 codes"
-            placeholder="e.g. R10.2"
-            field={register("icd10_codes")}
-            maxLength={SUPERBILL_MAX_LENGTHS.icd10_codes}
-            errors={errors}
-            name="icd10_codes"
-          />
+          <div className="sm:col-span-2">
+            <TextField
+              label="Description"
+              field={register("description")}
+              maxLength={SUPERBILL_MAX_LENGTHS.description}
+              errors={errors}
+              name="description"
+            />
+          </div>
+          <Icd10CodePicker
+            appointmentId={prefill.appointmentId}
+            codes={icd10Codes}
+            diagnosis={diagnosis}
+            prefilledDiagnosis={prefill.form.diagnosis_description}
+            onApply={handleApplyIcd10}
+          >
+            <TextField
+              label="ICD-10 codes"
+              placeholder="e.g. R10.2"
+              field={register("icd10_codes")}
+              maxLength={SUPERBILL_MAX_LENGTHS.icd10_codes}
+              errors={errors}
+              name="icd10_codes"
+            />
+          </Icd10CodePicker>
           <div className="sm:col-span-2">
             <TextField
               label="Diagnosis description"
