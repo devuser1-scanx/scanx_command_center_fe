@@ -11,6 +11,8 @@ export const queryKeys = {
       appointmentId: string,
       params: { name: string; npi: string; state: string; city: string },
     ) => ["patients", "superbill-pcp-search", appointmentId, params] as const,
+    superbillIcd10Options: (appointmentId: string) =>
+      ["patients", "superbill-icd10-options", appointmentId] as const,
   },
 
   dashboard: {

@@ -1106,6 +1106,46 @@ export async function sendSuperbill(
   };
 }
 
+export type Icd10Option = {
+  code: string;
+  description: string;
+  /** Matches the patient's reason for the exam. A hint, never a selection. */
+  suggested: boolean;
+};
+
+export type Icd10Options = {
+  examType: string;
+  reason: string;
+  reasonOther: string;
+  options: Icd10Option[];
+  message: string | null;
+};
+
+type ApiIcd10OptionsResponse = {
+  exam_type: string | null;
+  reason: string | null;
+  reason_other: string | null;
+  options: Icd10Option[];
+  message: string | null;
+};
+
+/** The likely ICD-10 codes for the appointment's exam, in display order. */
+export async function getSuperbillIcd10Options(
+  appointmentId: string,
+): Promise<Icd10Options> {
+  const response = await apiClient.get<ApiIcd10OptionsResponse>(
+    API_ENDPOINTS.patients.superbillIcd10Options(appointmentId),
+  );
+
+  return {
+    examType: response.exam_type ?? "",
+    reason: response.reason ?? "",
+    reasonOther: response.reason_other ?? "",
+    options: response.options,
+    message: response.message,
+  };
+}
+
 /** What to look up in the NPI Registry. An npi, when given, wins over name. */
 export type PcpSearchParams = {
   name: string;
