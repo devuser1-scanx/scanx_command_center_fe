@@ -3,15 +3,15 @@
 "use client";
 
 import {
-  useCallback,
   useEffect,
-  useMemo,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
   Minus,
   Plus,
   RotateCcw,
@@ -19,7 +19,7 @@ import {
 import { addDays, format, parseISO } from "date-fns";
 
 import type { Clinic } from "@/features/dashboard/admin/api/dashboard-api";
-import { ClinicTimelineRow } from "@/features/dashboard/admin/clinic-timeline-row";
+import { ClinicTimelineColumn } from "@/features/dashboard/admin/clinic-timeline-column";
 import { TimelineDatePicker } from "@/features/dashboard/admin/timeline-date-picker";
 
 export type {
@@ -39,53 +39,29 @@ type TimelineByAppointmentProps = {
   onDateChange: (isoDate: string) => void;
 };
 
-const MIN_HOUR = 0;
-const MAX_HOUR = 24;
+const DAY_HOURS = 24;
 const DEFAULT_START_HOUR = 8.5;
 const DEFAULT_END_HOUR = 18;
 const DEFAULT_HOUR_SPAN = DEFAULT_END_HOUR - DEFAULT_START_HOUR;
-const GUTTER_WIDTH_BASE = 180;
-const HOUR_AXIS_HEIGHT_BASE = 44;
-/** Used only before the container's real width has been measured. */
-const FALLBACK_PX_PER_HOUR = 200;
+const GUTTER_WIDTH_BASE = 56;
+const CLINIC_HEADER_HEIGHT_BASE = 36;
+const MIN_COLUMN_WIDTH_BASE = 220;
+/** Default density never drops below this, so a 30-minute card fits two lines of text. */
+const DEFAULT_MIN_PX_PER_HOUR = 80;
 const ZOOM_DEFAULT = 1;
 const ZOOM_MAX = 2.4;
 const ZOOM_STEP = 0.2;
-/** Never let zoom-out density fall below this - past it hour labels overlap and become illegible. */
-const MIN_READABLE_PX_PER_HOUR = 44;
-/** Safety floor so zoomMin never computes to something absurd on a huge screen. */
-const ABSOLUTE_ZOOM_MIN_FLOOR = 0.08;
+/** Never let zoom-out density fall below this - past it a 30-minute card can't hold a line of text. */
+const MIN_READABLE_PX_PER_HOUR = 36;
+/** How far the earlier/later buttons move the timeline. */
+const SCROLL_STEP_PX = 320;
 /** Matches the backend's own fallback (app/services/dashboard.py). */
 const FALLBACK_TIME_ZONE = "America/Chicago";
-/** Fallback row height used only before a clinic has reported its real one. */
-const FALLBACK_ROW_HEIGHT_PX = 96;
 
 /**
- * The minimum usable zoom depends on how much width is actually available -
- * on a laptop, zooming out to see the full 24h day can cram hour labels
- * into unreadable slivers; on a 75" wall display there's room to spare.
- * Solved so that pxPerHour at zoomMin never drops below
- * MIN_READABLE_PX_PER_HOUR, since pxPerHour = (availableContentWidth /
- * DEFAULT_HOUR_SPAN) * zoom regardless of how wide the visible hour range
- * currently is.
- */
-function getZoomMin(availableContentWidth: number): number {
-  const solved =
-    (MIN_READABLE_PX_PER_HOUR * DEFAULT_HOUR_SPAN) /
-    availableContentWidth;
-
-  return Math.min(
-    ZOOM_DEFAULT,
-    Math.max(ABSOLUTE_ZOOM_MIN_FLOOR, solved),
-  );
-}
-
-/**
- * Scales the grid's fixed-pixel dimensions (row height, gutter width, hour
- * axis height, card text) up on very large displays - a 96px-tall card row
- * that reads fine on a laptop is a thin, hard-to-read sliver on a
- * wall-mounted 75" 4K panel. Tied to the same measured container width
- * used for the horizontal fill-to-width layout below.
+ * Scales the grid's fixed-pixel dimensions (hour height, gutter width,
+ * column header, card text) up on very large displays - sizes that read fine
+ * on a laptop are thin and hard to read on a wall-mounted 75" 4K panel.
  */
 function getScaleForContainerWidth(width: number): number {
   if (width >= 3200) {
@@ -157,51 +133,19 @@ function stepIsoDate(isoDate: string, days: number): string {
   return format(addDays(parseISO(isoDate), days), "yyyy-MM-dd");
 }
 
-/**
- * At zoom >= 1 (default and zoomed in), the visible range stays pinned
- * to the default business-hours window (7 AM – 6 PM). Zooming out below
- * 1x gradually widens that window until, at zoomMin, the full 0–24
- * range is visible.
- */
-function getVisibleHourRange(
-  zoom: number,
-  zoomMin: number,
-): {
-  start: number;
-  end: number;
-} {
-  if (zoom >= ZOOM_DEFAULT) {
-    return { start: DEFAULT_START_HOUR, end: DEFAULT_END_HOUR };
-  }
-
-  const expandAmount =
-    (ZOOM_DEFAULT - zoom) / (ZOOM_DEFAULT - zoomMin);
-
-  return {
-    start: DEFAULT_START_HOUR * (1 - expandAmount),
-    end:
-      DEFAULT_END_HOUR +
-      (MAX_HOUR - DEFAULT_END_HOUR) * expandAmount,
-  };
-}
-
 function formatHour(hour: number): string {
-  const normalized = ((hour % 24) + 24) % 24;
-
-  if (normalized === 0) {
-    return "12 AM";
+  if (hour === 0) {
+    return "12am";
   }
 
-  if (normalized === 12) {
-    return "12 PM";
+  if (hour === 12) {
+    return "Noon";
   }
 
-  if (normalized > 12) {
-    return `${normalized - 12} PM`;
-  }
-
-  return `${normalized} AM`;
+  return hour > 12 ? `${hour - 12}pm` : `${hour}am`;
 }
+
+const HOURS = Array.from({ length: DAY_HOURS }, (_, hour) => hour);
 
 export function TimelineByAppointment({
   clinics,
@@ -211,12 +155,17 @@ export function TimelineByAppointment({
   const scrollRef =
     useRef<HTMLDivElement | null>(null);
 
+  /** Hour at the top of the viewport, kept steady while zooming. */
+  const topHourRef = useRef(DEFAULT_START_HOUR);
+  /** scrollTop we last set ourselves, so its scroll event isn't read as the user's. */
+  const appliedScrollTopRef = useRef(0);
+
   const [zoom, setZoom] = useState(ZOOM_DEFAULT);
   const [now, setNow] = useState(() => new Date());
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [rowHeights, setRowHeights] = useState<
-    Record<number, number>
-  >({});
+  const [containerSize, setContainerSize] = useState({
+    width: 0,
+    height: 0,
+  });
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -227,32 +176,8 @@ export function TimelineByAppointment({
   }, []);
 
   /**
-   * Each ClinicTimelineRow computes its own required height (based on how
-   * many overlapping appointments it needs to stack), which this parent
-   * has no other way to know without duplicating that clinic's data fetch.
-   * Rows report it back here so, with only a couple of clinics, they can
-   * flex-grow to fill the section's height instead of leaving a big empty
-   * gap - while a row with many overlaps is never compressed below what it
-   * actually needs.
-   */
-  const handleRowHeightChange = useCallback(
-    (clinicId: number, height: number) => {
-      setRowHeights((current) => {
-        if (current[clinicId] === height) {
-          return current;
-        }
-
-        return { ...current, [clinicId]: height };
-      });
-    },
-    [],
-  );
-
-  /**
-   * Measures the scroll container's real width so the grid can fill
-   * whatever screen it's on - from a laptop to a 75" wall display -
-   * instead of rendering at a fixed pixel size and leaving the rest of a
-   * large screen empty.
+   * Measures the scroll container so the grid can fit whatever screen it's
+   * on - from a laptop to a 75" wall display.
    */
   useEffect(() => {
     const element = scrollRef.current;
@@ -265,7 +190,10 @@ export function TimelineByAppointment({
       const entry = entries[0];
 
       if (entry) {
-        setContainerWidth(entry.contentRect.width);
+        setContainerSize({
+          width: entry.contentRect.width,
+          height: entry.contentRect.height,
+        });
       }
     });
 
@@ -274,49 +202,56 @@ export function TimelineByAppointment({
     return () => observer.disconnect();
   }, []);
 
-  const scale = getScaleForContainerWidth(containerWidth);
+  const scale = getScaleForContainerWidth(containerSize.width);
   const gutterWidth = Math.round(GUTTER_WIDTH_BASE * scale);
-  const hourAxisHeight = Math.round(
-    HOUR_AXIS_HEIGHT_BASE * scale,
+  const headerHeight = Math.round(
+    CLINIC_HEADER_HEIGHT_BASE * scale,
   );
+  const minColumnWidth = Math.round(MIN_COLUMN_WIDTH_BASE * scale);
 
   /**
-   * At zoom = 1 (the default), the grid fills exactly the width available
-   * after the gutter - no horizontal scroll needed on any screen size.
-   * Zooming in goes beyond that fit (more detail, scrolls); zooming out
-   * widens the visible range toward the full day while shrinking density,
-   * so the whole day stays comfortably within the container rather than
-   * overflowing it.
+   * At zoom = 1 (the default), the business-hours window fills the height
+   * of the board, unless that would make cards too short to read. The whole
+   * day is always rendered, so other hours are a scroll away.
    */
-  const availableContentWidth =
-    containerWidth > 0
-      ? Math.max(200, containerWidth - gutterWidth)
-      : DEFAULT_HOUR_SPAN * FALLBACK_PX_PER_HOUR;
-
-  const zoomMin = getZoomMin(availableContentWidth);
+  const basePxPerHour = Math.max(
+    DEFAULT_MIN_PX_PER_HOUR * scale,
+    (containerSize.height - headerHeight) / DEFAULT_HOUR_SPAN,
+  );
+  const zoomMin = Math.min(
+    ZOOM_DEFAULT,
+    (MIN_READABLE_PX_PER_HOUR * scale) / basePxPerHour,
+  );
   const clampedZoom = Math.min(
     ZOOM_MAX,
     Math.max(zoomMin, zoom),
   );
+  const pxPerHour = basePxPerHour * clampedZoom;
+  const contentHeight = DAY_HOURS * pxPerHour;
 
-  const { start: visibleStart, end: visibleEnd } = useMemo(
-    () => getVisibleHourRange(clampedZoom, zoomMin),
-    [clampedZoom, zoomMin],
-  );
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
 
-  const pxPerHour =
-    (availableContentWidth / DEFAULT_HOUR_SPAN) * clampedZoom;
-  const contentWidth = (visibleEnd - visibleStart) * pxPerHour;
+    if (!element) {
+      return;
+    }
 
-  const hourMarkers = useMemo(() => {
-    const firstHour = Math.ceil(visibleStart);
-    const lastHour = Math.floor(visibleEnd);
+    element.scrollTop = topHourRef.current * pxPerHour;
+    appliedScrollTopRef.current = element.scrollTop;
+  }, [pxPerHour]);
 
-    return Array.from(
-      { length: lastHour - firstHour + 1 },
-      (_, index) => firstHour + index,
-    );
-  }, [visibleStart, visibleEnd]);
+  function handleScroll() {
+    const element = scrollRef.current;
+
+    if (
+      !element ||
+      Math.abs(element.scrollTop - appliedScrollTopRef.current) < 1
+    ) {
+      return;
+    }
+
+    topHourRef.current = element.scrollTop / pxPerHour;
+  }
 
   /**
    * The grid's time axis is clinic-local time, not the visitor's browser
@@ -335,12 +270,7 @@ export function TimelineByAppointment({
     now,
     clinicTimeZone,
   );
-  const showNowLine =
-    isViewingToday &&
-    nowMinutes >= visibleStart * 60 &&
-    nowMinutes <= visibleEnd * 60;
-  const nowLeftPx =
-    ((nowMinutes - visibleStart * 60) / 60) * pxPerHour;
+  const nowTopPx = (nowMinutes / 60) * pxPerHour;
 
   function goToPreviousDay() {
     onDateChange(stepIsoDate(date, -1));
@@ -368,21 +298,22 @@ export function TimelineByAppointment({
 
   function resetZoom() {
     setZoom(ZOOM_DEFAULT);
+    topHourRef.current = DEFAULT_START_HOUR;
 
     scrollRef.current?.scrollTo({
-      left: 0,
+      top: DEFAULT_START_HOUR * basePxPerHour,
       behavior: "smooth",
     });
   }
 
   function scrollTimeline(
-    direction: "left" | "right",
+    direction: "earlier" | "later",
   ) {
     scrollRef.current?.scrollBy({
-      left:
-        direction === "left"
-          ? -320
-          : 320,
+      top:
+        direction === "earlier"
+          ? -SCROLL_STEP_PX
+          : SCROLL_STEP_PX,
       behavior: "smooth",
     });
   }
@@ -484,18 +415,18 @@ export function TimelineByAppointment({
 
           <button
             type="button"
-            onClick={() => scrollTimeline("left")}
+            onClick={() => scrollTimeline("earlier")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#e4ddd0] bg-[#fbfaf7] text-[#2d2d2d] transition hover:border-[#8b6f47] hover:text-[#8b6f47] 3xl:h-11 3xl:w-11"
-            aria-label="Pan timeline left"
+            aria-label="Show earlier times"
           >
             <ChevronLeft className="size-4 3xl:size-5" />
           </button>
 
           <button
             type="button"
-            onClick={() => scrollTimeline("right")}
+            onClick={() => scrollTimeline("later")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#e4ddd0] bg-[#fbfaf7] text-[#2d2d2d] transition hover:border-[#8b6f47] hover:text-[#8b6f47] 3xl:h-11 3xl:w-11"
-            aria-label="Pan timeline right"
+            aria-label="Show later times"
           >
             <ChevronRight className="size-4 3xl:size-5" />
           </button>
@@ -542,112 +473,98 @@ export function TimelineByAppointment({
 
       <div
         ref={scrollRef}
-        className="min-h-[70vh] overflow-x-auto rounded-xl border border-[#e4ddd0] bg-[#fbfaf7]"
+        onScroll={handleScroll}
+        className="h-[75vh] min-h-[480px] overflow-auto rounded-xl border border-[#e4ddd0] bg-[#fbfaf7]"
       >
         <div
-          style={{ width: gutterWidth + contentWidth }}
+          className="flex"
+          style={{
+            minWidth:
+              gutterWidth + clinics.length * minColumnWidth,
+          }}
         >
-          <div className="flex border-b border-[#e4ddd0] bg-white">
+          <div
+            className="sticky left-0 z-30 shrink-0 border-r border-[#e4ddd0] bg-white"
+            style={{ width: gutterWidth }}
+          >
             <div
-              className="sticky left-0 z-40 flex shrink-0 items-center border-r border-[#e4ddd0] bg-white px-3"
-              style={{
-                width: gutterWidth,
-                height: hourAxisHeight,
-              }}
+              className="sticky top-0 z-10 flex items-center justify-center border-b border-[#e4ddd0] bg-white text-[#8b6f47]"
+              style={{ height: headerHeight }}
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-[#8b6f47] 3xl:text-sm 5xl:text-base">
-                {format(parseISO(date), "EEE, MMM d")}
-              </span>
+              <Clock className="size-4 3xl:size-5" aria-hidden="true" />
             </div>
 
             <div
               className="relative"
-              style={{
-                width: contentWidth,
-                height: hourAxisHeight,
-              }}
+              style={{ height: contentHeight }}
             >
-              {hourMarkers.map((hour) => (
+              {HOURS.map((hour) => (
                 <span
                   key={hour}
-                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-xs font-bold text-[#777777] 3xl:text-sm 5xl:text-base"
-                  style={{
-                    left: (hour - visibleStart) * pxPerHour,
-                  }}
+                  className="absolute right-2 whitespace-nowrap pt-0.5 text-xs font-bold text-[#777777] 3xl:text-sm 5xl:text-base"
+                  style={{ top: hour * pxPerHour }}
                 >
                   {formatHour(hour)}
                 </span>
               ))}
-            </div>
-          </div>
 
-          <div
-            className="relative flex flex-col"
-            style={{
-              minHeight: `calc(70vh - ${hourAxisHeight}px)`,
-            }}
-          >
-            {clinics.map((clinic) => (
-              <div
-                key={clinic.id}
-                className="flex border-b border-[#e4ddd0]"
-                style={{
-                  flex: "1 1 0%",
-                  minHeight:
-                    rowHeights[clinic.id] ??
-                    FALLBACK_ROW_HEIGHT_PX * scale,
-                }}
-              >
-                <div
-                  className="sticky left-0 z-40 flex shrink-0 items-center border-r border-[#e4ddd0] bg-white px-3"
-                  style={{ width: gutterWidth }}
-                >
-                  <span className="truncate text-sm font-bold text-[#2d2d2d] 3xl:text-base 5xl:text-lg">
-                    {clinic.name}
-                  </span>
-                </div>
-
-                <div
-                  className="relative"
-                  style={{ width: contentWidth }}
-                >
-                  <ClinicTimelineRow
-                    clinic={clinic}
-                    date={date}
-                    visibleStart={visibleStart}
-                    pxPerHour={pxPerHour}
-                    scale={scale}
-                    onRowHeightChange={handleRowHeightChange}
-                  />
-                </div>
-              </div>
-            ))}
-
-            <div
-              className="pointer-events-none absolute inset-0"
-              style={{ left: gutterWidth }}
-            >
-              {hourMarkers.map((hour) => (
-                <div
-                  key={hour}
-                  className="absolute top-0 bottom-0 border-l border-[#e4ddd0]"
-                  style={{
-                    left: (hour - visibleStart) * pxPerHour,
-                  }}
+              {isViewingToday && (
+                <span
+                  className="absolute -right-1 size-2.5 -translate-y-1/2 rounded-full bg-[#dc2626]"
+                  style={{ top: nowTopPx }}
                 />
-              ))}
-
-              {showNowLine && (
-                <div
-                  className="absolute top-0 bottom-0 z-30"
-                  style={{ left: nowLeftPx }}
-                >
-                  <span className="absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full bg-[#dc2626]" />
-                  <span className="block h-full w-px bg-[#dc2626]" />
-                </div>
               )}
             </div>
           </div>
+
+          {clinics.map((clinic) => (
+            <div
+              key={clinic.id}
+              className="flex-1 border-r border-[#e4ddd0] last:border-r-0"
+              style={{ minWidth: minColumnWidth }}
+            >
+              <div
+                className="sticky top-0 z-20 flex items-center justify-center border-b border-[#e4ddd0] bg-white px-3"
+                style={{ height: headerHeight }}
+              >
+                <span className="truncate text-sm font-bold text-[#2d2d2d] 3xl:text-base 5xl:text-lg">
+                  {clinic.name}
+                </span>
+              </div>
+
+              <div
+                className="relative isolate"
+                style={{ height: contentHeight }}
+              >
+                {HOURS.map((hour) => (
+                  <div
+                    key={hour}
+                    className="pointer-events-none absolute inset-x-0 border-t border-[#e4ddd0]"
+                    style={{
+                      top: hour * pxPerHour,
+                      height: pxPerHour,
+                    }}
+                  >
+                    <div className="h-1/2 border-b border-dotted border-[#e4ddd0]" />
+                  </div>
+                ))}
+
+                <ClinicTimelineColumn
+                  clinic={clinic}
+                  date={date}
+                  pxPerHour={pxPerHour}
+                  scale={scale}
+                />
+
+                {isViewingToday && (
+                  <div
+                    className="pointer-events-none absolute inset-x-0 z-10 h-px bg-[#dc2626]"
+                    style={{ top: nowTopPx }}
+                  />
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </section>
