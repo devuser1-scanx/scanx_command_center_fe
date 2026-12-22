@@ -4,9 +4,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { patientConversationId } from "@/features/messages/components/messages-format";
 import {
   ActionButton,
   ActionMenuButton,
@@ -27,8 +29,13 @@ import {
 } from "@/features/patients/send-sms-dialog";
 import { SendSuperbillDialog } from "@/features/patients/send-superbill-dialog";
 import { getStatusClasses } from "@/features/dashboard/admin/timeline-utils";
+import {
+  isDialable,
+  useDialer,
+} from "@/features/calls/providers/dialer-provider";
 import { usePermission } from "@/hooks/use-permission";
 import { PERMISSIONS } from "@/lib/constants/permissions";
+import { CALLS_ROUTES, WORKSPACE_ROUTES } from "@/lib/constants/routes";
 import { cn } from "@/lib/utils";
 
 type PatientProfileViewProps = {
@@ -106,6 +113,8 @@ export function PatientProfileView({
   const profileQuery = usePatientProfile(appointmentId);
   const manualCheckInMutation = useManualCheckIn(appointmentId);
   const { hasPermission } = usePermission();
+  const dialer = useDialer();
+  const router = useRouter();
 
   const canSendImageInvoice = hasPermission(
     PERMISSIONS.PATIENTS_IMAGE_INVOICE,
@@ -134,6 +143,8 @@ export function PatientProfileView({
   const [isManualCheckInDialogOpen, setIsManualCheckInDialogOpen] =
     useState(false);
   const [visitsPage, setVisitsPage] = useState(1);
+
+  const canSendMessages = hasPermission(PERMISSIONS.MESSAGES_SEND);
 
   const canManualCheckIn = hasPermission(
     PERMISSIONS.APPOINTMENTS_UPDATE,
@@ -301,6 +312,29 @@ export function PatientProfileView({
     }
   }
 
+  const patientPhone = profile.phone ?? "";
+  const canCallPatient = dialer.canDial && isDialable(patientPhone);
+  const canTextPatient =
+    canSendMessages && patientConversationId(profile.phone) !== null;
+
+  function handleCallPatient() {
+    if (dialer.active) {
+      toast.error("You are already on a call. Hang up before calling another number.");
+      return;
+    }
+
+    // The call is placed right away from the dialer page, and ends back here.
+    void dialer.startCall(patientPhone, appointmentId, {
+      returnTo: `${WORKSPACE_ROUTES.patients}/${appointmentId}`,
+    });
+    router.push(CALLS_ROUTES.dialer);
+  }
+
+  function handleTextPatient() {
+    // The Messages page opens this patient's chat, or a new one if they have none.
+    router.push(`/messages?patient=${encodeURIComponent(appointmentId)}`);
+  }
+
   const totalVisitPages = Math.max(
     1,
     Math.ceil(profile.visits.length / VISITS_PER_PAGE),
@@ -363,6 +397,24 @@ export function PatientProfileView({
               onClick={() =>
                 setIsManualCheckInDialogOpen(true)
               }
+            />
+          )}
+
+          {dialer.canDial && (
+            <ActionButton
+              label="Call Patient"
+              className="bg-[#334155] hover:bg-[#1e293b]"
+              disabled={!canCallPatient}
+              onClick={handleCallPatient}
+            />
+          )}
+
+          {canSendMessages && (
+            <ActionButton
+              label="Send Text Message"
+              className="bg-[#0e7490] hover:bg-[#155e75]"
+              disabled={!canTextPatient}
+              onClick={handleTextPatient}
             />
           )}
 
@@ -602,6 +654,12 @@ export function PatientProfileView({
                   label="Status"
                   value={selectedVisit.status}
                 />
+                {selectedVisit.reportFileName && (
+                  <Field
+                    label="Report Filename"
+                    value={selectedVisit.reportFileName}
+                  />
+                )}
               </div>
             ) : (
               <p className="text-sm text-[#777777]">

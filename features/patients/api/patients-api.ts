@@ -29,6 +29,7 @@ export type VisitSummary = {
   price: number | null;
   amountPaid: number | null;
   paid: boolean | null;
+  reportFileName: string | null;
 };
 
 export type PatientIntake = {
@@ -215,6 +216,7 @@ type ApiVisitSummary = {
   price: number | null;
   amount_paid: number | null;
   paid: boolean | null;
+  report_file_name: string | null;
 };
 
 type ApiPatientIntake = {
@@ -400,6 +402,7 @@ function mapVisitSummary(item: ApiVisitSummary): VisitSummary {
     price: item.price,
     amountPaid: item.amount_paid,
     paid: item.paid,
+    reportFileName: item.report_file_name ?? null,
   };
 }
 

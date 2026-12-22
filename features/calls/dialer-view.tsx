@@ -68,7 +68,8 @@ export function DialerView() {
           </p>
 
           <input
-            value={number}
+            // A call placed from elsewhere (a patient's profile) shows its number.
+            value={dialer.active ? dialer.activeNumber : number}
             onChange={(event) => handleInput(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !dialer.active) {

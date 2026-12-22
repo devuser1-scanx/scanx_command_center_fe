@@ -10,7 +10,10 @@ import { CalendarPlus, MessageSquarePlus, PhoneMissed, Send } from "lucide-react
 import { ConfirmDialog } from "@/components/users/confirm-dialog";
 import { ChatPanel, NoConversationSelected } from "@/features/messages/components/chat-panel";
 import { ConversationList } from "@/features/messages/components/conversation-list";
-import { conversationTitle } from "@/features/messages/components/messages-format";
+import {
+  conversationTitle,
+  patientConversationId,
+} from "@/features/messages/components/messages-format";
 import {
   GenericSalesCardDialog,
   MissedCallCardDialog,
@@ -18,7 +21,11 @@ import {
   RcsCardDialog,
 } from "@/features/messages/components/message-dialogs";
 import { useMessagesActions } from "@/features/messages/hooks/use-messages-actions";
-import { useConversations } from "@/features/messages/hooks/use-messages-queries";
+import {
+  useConversationMessages,
+  useConversations,
+} from "@/features/messages/hooks/use-messages-queries";
+import { usePatientProfile } from "@/features/patients/hooks/use-patient-profile";
 import type { Conversation } from "@/features/messages/types/messages-types";
 import { usePermission } from "@/hooks/use-permission";
 import { MODULE_PERMISSIONS, PERMISSIONS } from "@/lib/constants/permissions";
@@ -32,6 +39,14 @@ type OpenDialog = "new" | "rcs" | "missed" | "generic" | null;
  * button work.
  */
 const CONVERSATION_PARAM = "conversation";
+
+/**
+ * /messages?patient=<appointment id> (the patient profile's Send Text Message
+ * button): opens that patient's conversation if they have one, otherwise the
+ * new-conversation form for their number. Only the appointment id is in the
+ * address, never the patient's name or number.
+ */
+const PATIENT_PARAM = "patient";
 
 /** Stands in for a linked conversation that is not among the newest ones listed. */
 function conversationStub(id: string): Conversation {
@@ -67,7 +82,22 @@ export function MessagesView() {
 
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const activeId = searchParams.get(CONVERSATION_PARAM);
+  const patientAppointmentId = searchParams.get(PATIENT_PARAM);
+  const patientProfile = usePatientProfile(patientAppointmentId ?? "");
+  const patientChatId = patientAppointmentId
+    ? patientConversationId(patientProfile.data?.phone)
+    : null;
+  // Whether that patient already has a conversation (null until known). The
+  // conversation's own messages answer it, so an old one that is no longer
+  // among the newest listed is still found.
+  const patientChat = useConversationMessages(patientChatId);
+  const patientHasChat = patientChat.data ? patientChat.data.items.length > 0 : null;
+  const activeId =
+    patientChatId && patientHasChat
+      ? patientChatId
+      : searchParams.get(CONVERSATION_PARAM);
+  const startingPatientChat =
+    patientChatId !== null && patientHasChat === false && patientProfile.data;
 
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<OpenDialog>(null);
@@ -79,6 +109,9 @@ export function MessagesView() {
   const setActiveId = useCallback(
     (conversationId: string | null) => {
       const params = new URLSearchParams(searchParams.toString());
+
+      // Choosing a conversation ends any "open this patient's chat" request.
+      params.delete(PATIENT_PARAM);
 
       if (conversationId) {
         params.set(CONVERSATION_PARAM, conversationId);
@@ -104,6 +137,17 @@ export function MessagesView() {
   function openNewConversation() {
     setStartWith(null);
     setDialog("new");
+  }
+
+  function dismissPatientRequest() {
+    const params = new URLSearchParams(searchParams.toString());
+
+    params.delete(PATIENT_PARAM);
+
+    const query = params.toString();
+
+    // Replaces the entry, so Back does not reopen the form.
+    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
   }
 
   function startWithPatient(phone: string, name: string) {
@@ -215,6 +259,14 @@ export function MessagesView() {
           onSent={handleSent}
           initialPhone={startWith?.phone}
           patientName={startWith?.name}
+        />
+      ) : null}
+      {startingPatientChat && patientProfile.data ? (
+        <NewConversationDialog
+          onClose={dismissPatientRequest}
+          onSent={handleSent}
+          initialPhone={`+${patientChatId}`}
+          patientName={patientProfile.data.patient}
         />
       ) : null}
       {dialog === "rcs" ? (

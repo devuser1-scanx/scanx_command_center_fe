@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Call, Device } from "@twilio/voice-sdk";
 
@@ -21,6 +22,7 @@ import { usePermission } from "@/hooks/use-permission";
 import { ApiError } from "@/lib/api/api-error";
 import { setCallActive, touchActivity } from "@/lib/auth/activity";
 import { PERMISSIONS } from "@/lib/constants/permissions";
+import { CALLS_ROUTES } from "@/lib/constants/routes";
 
 export type DialerStatus =
   | "idle"
@@ -45,10 +47,16 @@ type DialerContextValue = {
   lastDigit: string;
   canDial: boolean;
   /**
-   * Places a call. `appointmentId` ties it to a patient's appointment. Resolves
-   * to whether the call was started.
+   * Places a call. `appointmentId` ties it to a patient's appointment. With
+   * `returnTo`, the person is taken back to that page when the call ends, as
+   * long as they are still on the dialer. Resolves to whether the call was
+   * started.
    */
-  startCall: (number: string, appointmentId?: string) => Promise<boolean>;
+  startCall: (
+    number: string,
+    appointmentId?: string,
+    options?: { returnTo?: string },
+  ) => Promise<boolean>;
   hangUp: () => void;
   sendDigit: (digit: string) => boolean;
   toggleMute: () => void;
@@ -85,6 +93,8 @@ export function isDialable(value: string): boolean {
 export function DialerProvider({ children }: { children: ReactNode }) {
   const { hasPermission } = usePermission();
   const canDial = hasPermission(PERMISSIONS.CALLS_CREATE);
+  const router = useRouter();
+  const pathname = usePathname();
 
   const [status, setStatus] = useState<DialerStatus>("idle");
   const [activeNumber, setActiveNumber] = useState("");
@@ -102,6 +112,14 @@ export function DialerProvider({ children }: { children: ReactNode }) {
   const callIdRef = useRef<number | null>(null);
   const reachedTwilioRef = useRef(false);
   const connectedAtRef = useRef<number | null>(null);
+  // Where to send the person when this call ends (the patient page they
+  // started it from), and the page they are on now.
+  const returnToRef = useRef<string | null>(null);
+  const pathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   // Ticks only while a call is connected, for the running time.
   useEffect(() => {
@@ -149,6 +167,8 @@ export function DialerProvider({ children }: { children: ReactNode }) {
 
       callIdRef.current = null;
       connectedAtRef.current = null;
+      const returnTo = returnToRef.current;
+      returnToRef.current = null;
       setMuted(false);
       setConnectedAt(null);
       setActiveNumber("");
@@ -162,15 +182,26 @@ export function DialerProvider({ children }: { children: ReactNode }) {
       } else {
         setStatus("ended");
       }
+
+      // Back to the patient the call was started from - unless they have
+      // moved on to another page while it ran, which they should not be
+      // pulled away from.
+      if (returnTo && pathnameRef.current === CALLS_ROUTES.dialer) {
+        router.push(returnTo);
+      }
     },
-    [release],
+    [release, router],
   );
 
   // Signing out or closing the dashboard must not leave a call open.
   useEffect(() => release, [release]);
 
   const startCall = useCallback(
-    async (number: string, appointmentId?: string): Promise<boolean> => {
+    async (
+      number: string,
+      appointmentId?: string,
+      options?: { returnTo?: string },
+    ): Promise<boolean> => {
       if (liveRef.current) {
         return false;
       }
@@ -189,6 +220,7 @@ export function DialerProvider({ children }: { children: ReactNode }) {
       }
 
       liveRef.current = true;
+      returnToRef.current = options?.returnTo ?? null;
       callIdRef.current = null;
       reachedTwilioRef.current = false;
       connectedAtRef.current = null;

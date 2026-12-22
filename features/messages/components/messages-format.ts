@@ -31,6 +31,22 @@ export function formatMessageTime(value: string | null | undefined): string {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+/**
+ * The conversation id for a patient's phone number - its digits, as the server
+ * files it (ten digits without a "+" are a US number) - or null when the
+ * number cannot be texted.
+ */
+export function patientConversationId(phone: string | null | undefined): string | null {
+  const raw = (phone ?? "").trim();
+  let digits = raw.replace(/\D/g, "");
+
+  if (digits.length === 10 && !raw.startsWith("+")) {
+    digits = `1${digits}`;
+  }
+
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+}
+
 /** "Pat Doe · +14695550187", or just the number for someone who is not a patient. */
 export function conversationTitle(
   conversation: Pick<Conversation, "patient_name" | "patient_phone" | "id">,
