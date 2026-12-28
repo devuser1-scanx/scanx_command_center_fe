@@ -27,7 +27,7 @@ import {
   SendSmsDialog,
   type SmsPurpose,
 } from "@/features/patients/send-sms-dialog";
-import { SendSuperbillDialog } from "@/features/patients/send-superbill-dialog";
+import { SendSuperbillFlow } from "@/features/patients/send-superbill-flow";
 import { getStatusClasses } from "@/features/dashboard/admin/timeline-utils";
 import {
   isDialable,
@@ -963,7 +963,7 @@ export function PatientProfileView({
         examType={selectedVisit?.exam ?? null}
       />
 
-      <SendSuperbillDialog
+      <SendSuperbillFlow
         open={isSuperbillDialogOpen}
         onOpenChange={setIsSuperbillDialogOpen}
         appointmentId={profile.selectedAppointmentId}

@@ -938,7 +938,18 @@ export async function requestSonographerImages(
  * shape, because preview and send must receive the identical body (the PDF
  * is deterministic for a given form, so the emailed attachment then matches
  * what staff previewed). Decimals travel as strings like "124.00".
+ *
+ * The same form and endpoints also make the itemized receipt (for patients
+ * with no doctor or doctor's order), chosen by document_type.
  */
+export type SuperbillDocumentType = "superbill" | "itemized_receipt";
+
+/** The request body for preview and send: the form plus its document type. */
+export type SuperbillRequestBody = SuperbillForm & {
+  /** Always sent: the server makes a superbill when it is missing. */
+  document_type: SuperbillDocumentType;
+};
+
 export type SuperbillForm = {
   patient_name: string;
   date_of_birth: string;
@@ -973,6 +984,7 @@ export type SuperbillClinician = {
 
 export type SuperbillPrefill = {
   appointmentId: string;
+  documentType: SuperbillDocumentType;
   invoiceNumber: string;
   paymentMode: string | null;
   form: SuperbillForm;
@@ -982,6 +994,7 @@ export type SuperbillPrefill = {
 };
 
 export type SendSuperbillResult = {
+  documentType: SuperbillDocumentType;
   invoiceNumber: string;
   toAddress: string;
   gmailMessageId: string;
@@ -1002,6 +1015,7 @@ type ApiSuperbillForm = {
 
 type ApiSuperbillPrefillResponse = {
   appointment_id: string;
+  document_type?: SuperbillDocumentType | null;
   invoice_number: string;
   payment_mode: string | null;
   form: ApiSuperbillForm;
@@ -1011,6 +1025,7 @@ type ApiSuperbillPrefillResponse = {
 };
 
 type ApiSendSuperbillResponse = {
+  document_type?: SuperbillDocumentType | null;
   invoice_number: string;
   to_address: string;
   gmail_message_id: string;
@@ -1061,13 +1076,17 @@ function mapSuperbillForm(form: ApiSuperbillForm): SuperbillForm {
 
 export async function getSuperbillPrefill(
   appointmentId: string,
+  documentType: SuperbillDocumentType,
 ): Promise<SuperbillPrefill> {
+  const query = new URLSearchParams({ document_type: documentType });
+
   const response = await apiClient.get<ApiSuperbillPrefillResponse>(
-    API_ENDPOINTS.patients.superbillPrefill(appointmentId),
+    `${API_ENDPOINTS.patients.superbillPrefill(appointmentId)}?${query.toString()}`,
   );
 
   return {
     appointmentId: response.appointment_id,
+    documentType: response.document_type ?? documentType,
     invoiceNumber: response.invoice_number,
     paymentMode: response.payment_mode,
     form: mapSuperbillForm(response.form),
@@ -1079,10 +1098,10 @@ export async function getSuperbillPrefill(
   };
 }
 
-/** Renders the superbill PDF for the given form (nothing is sent). */
+/** Renders the superbill or receipt PDF for the given form (nothing is sent). */
 export async function previewSuperbill(
   appointmentId: string,
-  form: SuperbillForm,
+  form: SuperbillRequestBody,
 ): Promise<Blob> {
   return apiRequestBlob(API_ENDPOINTS.patients.superbillPreview(appointmentId), {
     method: "POST",
@@ -1091,10 +1110,10 @@ export async function previewSuperbill(
   });
 }
 
-/** Emails the superbill PDF to form.email. Each call sends another email. */
+/** Emails the PDF to form.email. Each call sends another email. */
 export async function sendSuperbill(
   appointmentId: string,
-  form: SuperbillForm,
+  form: SuperbillRequestBody,
 ): Promise<SendSuperbillResult> {
   const response = await apiClient.post<ApiSendSuperbillResponse>(
     API_ENDPOINTS.patients.superbillSend(appointmentId),
@@ -1102,6 +1121,7 @@ export async function sendSuperbill(
   );
 
   return {
+    documentType: response.document_type ?? form.document_type,
     invoiceNumber: response.invoice_number,
     toAddress: response.to_address,
     gmailMessageId: response.gmail_message_id,

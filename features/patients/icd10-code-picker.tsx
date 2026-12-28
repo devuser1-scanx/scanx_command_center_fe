@@ -32,7 +32,13 @@ type Icd10CodePickerProps = {
   /** The diagnosis the backend prefilled: not a hand edit. */
   prefilledDiagnosis: string;
   onApply: (codes: string, diagnosis: string) => void;
-  /** The ICD-10 codes input, laid out beside the button. */
+  /**
+   * Itemized receipt: the form has no code field, so only the diagnosis is
+   * written (onApply's codes are to be ignored) and the "not on the list"
+   * note is dropped.
+   */
+  diagnosisOnly?: boolean;
+  /** The field laid out beside the button (codes, or the diagnosis). */
   children: React.ReactNode;
 };
 
@@ -47,6 +53,7 @@ export function Icd10CodePicker({
   diagnosis,
   prefilledDiagnosis,
   onApply,
+  diagnosisOnly = false,
   children,
 }: Icd10CodePickerProps) {
   const [open, setOpen] = useState(false);
@@ -61,7 +68,7 @@ export function Icd10CodePicker({
   const options = optionsQuery.data?.options ?? [];
   const listedCodes = new Set(options.map((option) => option.code));
   const unlistedCodes =
-    options.length > 0
+    options.length > 0 && !diagnosisOnly
       ? parseCodes(codes).filter((code) => !listedCodes.has(code))
       : [];
 
@@ -107,7 +114,8 @@ export function Icd10CodePicker({
           {optionsQuery.data ? (
             <OptionsPanel
               data={optionsQuery.data}
-              codes={codes}
+              codes={diagnosisOnly ? "" : codes}
+              diagnosisOnly={diagnosisOnly}
               diagnosis={currentDiagnosis}
               diagnosisEdited={diagnosisEdited}
               onApply={handleApply}
@@ -124,7 +132,9 @@ export function Icd10CodePicker({
                     {optionsQuery.error.message}
                   </p>
                   <p className="text-sm text-[#777777]">
-                    You can also type the codes by hand.
+                    {diagnosisOnly
+                      ? "You can also type the diagnosis by hand."
+                      : "You can also type the codes by hand."}
                   </p>
                 </>
               ) : (
@@ -162,6 +172,7 @@ export function Icd10CodePicker({
 function OptionsPanel({
   data,
   codes,
+  diagnosisOnly,
   diagnosis,
   diagnosisEdited,
   onApply,
@@ -169,6 +180,7 @@ function OptionsPanel({
 }: {
   data: Icd10Options;
   codes: string;
+  diagnosisOnly: boolean;
   diagnosis: string;
   diagnosisEdited: boolean;
   onApply: (codes: string, diagnosis: string) => void;
@@ -193,7 +205,7 @@ function OptionsPanel({
     .join("; ");
 
   const tooMany =
-    nextCodes.length > SUPERBILL_MAX_LENGTHS.icd10_codes ||
+    (!diagnosisOnly && nextCodes.length > SUPERBILL_MAX_LENGTHS.icd10_codes) ||
     nextDiagnosis.length > SUPERBILL_MAX_LENGTHS.diagnosis_description;
   const canApply = selected.length > 0 && !tooMany;
 
@@ -262,7 +274,9 @@ function OptionsPanel({
 
       {data.options.length === 0 ? (
         <p className="text-sm text-[#777777]">
-          You can type the ICD-10 codes and diagnosis by hand.
+          {diagnosisOnly
+            ? "You can type the diagnosis by hand."
+            : "You can type the ICD-10 codes and diagnosis by hand."}
         </p>
       ) : (
         <>

@@ -2,7 +2,11 @@
 
 import { z } from "zod";
 
-import type { SuperbillForm } from "@/features/patients/api/patients-api";
+import type {
+  SuperbillDocumentType,
+  SuperbillForm,
+  SuperbillRequestBody,
+} from "@/features/patients/api/patients-api";
 
 /** Input limits, matching the backend's SuperbillForm. */
 export const SUPERBILL_MAX_LENGTHS = {
@@ -123,12 +127,51 @@ export function toFormValues(form: SuperbillForm): SuperbillFormValues {
   return { ...form, date_paid: form.date_paid ?? "" };
 }
 
+/**
+ * Fields the itemized receipt does not have. They are not shown in receipt
+ * mode, and they are always sent blank, so nothing staff cannot see is ever
+ * sent (the server ignores them on a receipt either way).
+ */
+export const RECEIPT_REMOVED_FIELDS = [
+  "date_of_birth",
+  "pcp_name",
+  "pcp_practice",
+  "pcp_npi",
+  "pcp_phone",
+  "interpreting_physician_npi",
+  "cpt_codes",
+  "modifier",
+  "icd10_codes",
+] as const satisfies readonly (keyof SuperbillFormValues)[];
+
+export function isFieldShown(
+  field: keyof SuperbillFormValues,
+  documentType: SuperbillDocumentType,
+): boolean {
+  return (
+    documentType !== "itemized_receipt" ||
+    !(RECEIPT_REMOVED_FIELDS as readonly string[]).includes(field)
+  );
+}
+
 /** The request body for preview and send, built from validated values. */
-export function toRequestBody(values: SuperbillFormValues): SuperbillForm {
-  return {
+export function toRequestBody(
+  values: SuperbillFormValues,
+  documentType: SuperbillDocumentType,
+): SuperbillRequestBody {
+  const body: SuperbillRequestBody = {
     ...values,
     total: (parseCents(values.total)! / 100).toFixed(2),
     amount_paid: (parseCents(values.amount_paid)! / 100).toFixed(2),
     date_paid: values.date_paid || null,
+    document_type: documentType,
   };
+
+  if (documentType === "itemized_receipt") {
+    for (const field of RECEIPT_REMOVED_FIELDS) {
+      body[field] = "";
+    }
+  }
+
+  return body;
 }

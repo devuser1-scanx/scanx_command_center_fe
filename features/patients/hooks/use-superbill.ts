@@ -12,7 +12,8 @@ import {
   type PcpSearchParams,
   type PcpSearchResult,
   type SendSuperbillResult,
-  type SuperbillForm,
+  type SuperbillDocumentType,
+  type SuperbillRequestBody,
   type SuperbillPrefill,
 } from "@/features/patients/api/patients-api";
 import { normalizeApiError } from "@/lib/api/api-error";
@@ -23,15 +24,24 @@ import { queryKeys } from "@/lib/query/query-keys";
  * (gcTime 0): each opening starts from fresh appointment data rather than
  * flashing the previous suggestion first.
  */
-export function useSuperbillPrefill(appointmentId: string, enabled: boolean) {
+export function useSuperbillPrefill(
+  appointmentId: string,
+  documentType: SuperbillDocumentType,
+  enabled: boolean,
+) {
   return useQuery<SuperbillPrefill, Error>({
-    queryKey: queryKeys.patients.superbillPrefill(appointmentId),
+    queryKey: queryKeys.patients.superbillPrefill(appointmentId, documentType),
 
     queryFn: async () => {
       try {
-        return await getSuperbillPrefill(appointmentId);
+        return await getSuperbillPrefill(appointmentId, documentType);
       } catch (error) {
-        throw normalizeApiError(error, "Unable to load the superbill details.");
+        throw normalizeApiError(
+          error,
+          documentType === "itemized_receipt"
+            ? "Unable to load the itemized receipt details."
+            : "Unable to load the superbill details.",
+        );
       }
     },
 
@@ -44,15 +54,12 @@ export function useSuperbillPrefill(appointmentId: string, enabled: boolean) {
 
 /** Renders the PDF for a form. Errors are handled by the dialog. */
 export function usePreviewSuperbill(appointmentId: string) {
-  return useMutation<Blob, Error, SuperbillForm>({
+  return useMutation<Blob, Error, SuperbillRequestBody>({
     mutationFn: async (form) => {
       try {
         return await previewSuperbill(appointmentId, form);
       } catch (error) {
-        throw normalizeApiError(
-          error,
-          "Unable to generate the superbill preview.",
-        );
+        throw normalizeApiError(error, "Unable to generate the preview.");
       }
     },
   });
@@ -60,12 +67,12 @@ export function usePreviewSuperbill(appointmentId: string) {
 
 /** Emails the PDF. Errors are handled by the dialog. */
 export function useSendSuperbill(appointmentId: string) {
-  return useMutation<SendSuperbillResult, Error, SuperbillForm>({
+  return useMutation<SendSuperbillResult, Error, SuperbillRequestBody>({
     mutationFn: async (form) => {
       try {
         return await sendSuperbill(appointmentId, form);
       } catch (error) {
-        throw normalizeApiError(error, "Unable to send the superbill.");
+        throw normalizeApiError(error, "Unable to send the email.");
       }
     },
   });
