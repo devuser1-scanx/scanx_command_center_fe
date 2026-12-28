@@ -22,8 +22,9 @@ import {
 } from "@/components/ui/dialog";
 import type {
   PcpSearchResultItem,
-  SuperbillForm,
+  SuperbillDocumentType,
   SuperbillPrefill,
+  SuperbillRequestBody,
 } from "@/features/patients/api/patients-api";
 import { Icd10CodePicker } from "@/features/patients/icd10-code-picker";
 import { PcpRegistrySearch } from "@/features/patients/pcp-registry-search";
@@ -34,6 +35,7 @@ import {
 } from "@/features/patients/hooks/use-superbill";
 import {
   computeBalanceDue,
+  isFieldShown,
   isValidEmail,
   PAYMENT_METHOD_SUGGESTIONS,
   SUPERBILL_MAX_LENGTHS,
@@ -49,6 +51,24 @@ type SendSuperbillDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   appointmentId: string;
+  /** Superbill, or the itemized receipt (the same form with fewer fields). */
+  documentType: SuperbillDocumentType;
+};
+
+const DOCUMENT_LABELS: Record<
+  SuperbillDocumentType,
+  { title: string; noun: string; loading: string }
+> = {
+  superbill: {
+    title: "Send Superbill",
+    noun: "superbill",
+    loading: "Loading superbill details…",
+  },
+  itemized_receipt: {
+    title: "Send Itemized Receipt",
+    noun: "itemized receipt",
+    loading: "Loading itemized receipt details…",
+  },
 };
 
 const inputClasses =
@@ -68,8 +88,10 @@ export function SendSuperbillDialog({
   open,
   onOpenChange,
   appointmentId,
+  documentType,
 }: SendSuperbillDialogProps) {
-  const prefillQuery = useSuperbillPrefill(appointmentId, open);
+  const labels = DOCUMENT_LABELS[documentType];
+  const prefillQuery = useSuperbillPrefill(appointmentId, documentType, open);
   const previewMutation = usePreviewSuperbill(appointmentId);
   const sendMutation = useSendSuperbill(appointmentId);
 
@@ -92,16 +114,16 @@ export function SendSuperbillDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Send Superbill</DialogTitle>
+          <DialogTitle>{labels.title}</DialogTitle>
           <DialogDescription>
-            Review the details, generate a preview, then email the PDF to the
-            patient.
+            Review the details, generate a preview, then email the{" "}
+            {labels.noun} PDF to the patient.
           </DialogDescription>
         </DialogHeader>
 
         {prefillQuery.isPending && (
           <p className="py-10 text-center text-sm text-[#777777]">
-            Loading superbill details…
+            {labels.loading}
           </p>
         )}
 
@@ -123,7 +145,8 @@ export function SendSuperbillDialog({
 
         {open && prefillQuery.data && (
           <SuperbillEditor
-            key={prefillQuery.dataUpdatedAt}
+            key={`${documentType}-${prefillQuery.dataUpdatedAt}`}
+            documentType={documentType}
             prefill={prefillQuery.data}
             previewMutation={previewMutation}
             sendMutation={sendMutation}
@@ -138,20 +161,23 @@ export function SendSuperbillDialog({
 type PreviewState = {
   url: string;
   /** The exact body that produced this PDF; Send posts it unchanged. */
-  body: SuperbillForm;
+  body: SuperbillRequestBody;
 };
 
 function SuperbillEditor({
+  documentType,
   prefill,
   previewMutation,
   sendMutation,
   onClose,
 }: {
+  documentType: SuperbillDocumentType;
   prefill: SuperbillPrefill;
   previewMutation: ReturnType<typeof usePreviewSuperbill>;
   sendMutation: ReturnType<typeof useSendSuperbill>;
   onClose: () => void;
 }) {
+  const isReceipt = documentType === "itemized_receipt";
   const sonographerListId = useId();
   const physicianListId = useId();
   const paymentMethodListId = useId();
@@ -225,7 +251,8 @@ function SuperbillEditor({
 
       if (
         typeof field === "string" &&
-        FIELD_NAMES.includes(field as keyof SuperbillFormValues)
+        FIELD_NAMES.includes(field as keyof SuperbillFormValues) &&
+        isFieldShown(field as keyof SuperbillFormValues, documentType)
       ) {
         setError(field as keyof SuperbillFormValues, {
           type: "server",
@@ -241,7 +268,7 @@ function SuperbillEditor({
   }
 
   const handleGeneratePreview = handleSubmit((values) => {
-    const body = toRequestBody(values);
+    const body = toRequestBody(values, documentType);
 
     previewMutation.mutate(body, {
       onSuccess: (blob) => {
@@ -259,7 +286,9 @@ function SuperbillEditor({
     sendMutation.mutate(preview.body, {
       onSuccess: (result) => {
         toast.success(
-          `Superbill ${result.invoiceNumber} sent to ${result.toAddress}`,
+          result.documentType === "itemized_receipt"
+            ? `Itemized receipt ${result.invoiceNumber} sent to ${result.toAddress}`
+            : `Superbill ${result.invoiceNumber} sent to ${result.toAddress}`,
         );
         onClose();
       },
@@ -294,16 +323,27 @@ function SuperbillEditor({
     }
   }
 
-  /** The ICD-10 picker writes the codes and their descriptions together. */
+  /**
+   * The ICD-10 picker writes the codes and their descriptions together; a
+   * receipt has no code field, so there only the diagnosis is written.
+   */
   function handleApplyIcd10(codes: string, description: string) {
     const options = { shouldDirty: true, shouldValidate: true };
 
-    setValue("icd10_codes", codes, options);
+    if (!isReceipt) {
+      setValue("icd10_codes", codes, options);
+    }
+
     setValue("diagnosis_description", description, options);
   }
 
   const interpretingPhysicianField = register("interpreting_physician", {
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      // A receipt has no physician NPI field to fill.
+      if (isReceipt) {
+        return;
+      }
+
       const match = prefill.interpretingPhysicians.find(
         (physician) => physician.displayName === event.target.value,
       );
@@ -316,6 +356,17 @@ function SuperbillEditor({
       }
     },
   });
+
+  const diagnosisField = (
+    <TextField
+      label="Diagnosis description"
+      rows={3}
+      field={register("diagnosis_description")}
+      maxLength={SUPERBILL_MAX_LENGTHS.diagnosis_description}
+      errors={errors}
+      name="diagnosis_description"
+    />
+  );
 
   return (
     <>
@@ -366,14 +417,16 @@ function SuperbillEditor({
             errors={errors}
             name="patient_name"
           />
-          <TextField
-            label="Date of birth"
-            placeholder="MM/DD/YYYY"
-            field={register("date_of_birth")}
-            maxLength={SUPERBILL_MAX_LENGTHS.date_of_birth}
-            errors={errors}
-            name="date_of_birth"
-          />
+          {!isReceipt && (
+            <TextField
+              label="Date of birth"
+              placeholder="MM/DD/YYYY"
+              field={register("date_of_birth")}
+              maxLength={SUPERBILL_MAX_LENGTHS.date_of_birth}
+              errors={errors}
+              name="date_of_birth"
+            />
+          )}
           <TextField
             label="Phone"
             type="tel"
@@ -410,6 +463,7 @@ function SuperbillEditor({
           />
         </FieldGroup>
 
+        {!isReceipt && (
         <FieldGroup title="Primary care provider">
           <PcpRegistrySearch
             appointmentId={prefill.appointmentId}
@@ -452,6 +506,7 @@ function SuperbillEditor({
             name="pcp_phone"
           />
         </FieldGroup>
+        )}
 
         <FieldGroup title="Care team">
           <TextField
@@ -472,13 +527,15 @@ function SuperbillEditor({
             errors={errors}
             name="interpreting_physician"
           />
-          <TextField
-            label="Physician NPI"
-            field={register("interpreting_physician_npi")}
-            maxLength={SUPERBILL_MAX_LENGTHS.interpreting_physician_npi}
-            errors={errors}
-            name="interpreting_physician_npi"
-          />
+          {!isReceipt && (
+            <TextField
+              label="Physician NPI"
+              field={register("interpreting_physician_npi")}
+              maxLength={SUPERBILL_MAX_LENGTHS.interpreting_physician_npi}
+              errors={errors}
+              name="interpreting_physician_npi"
+            />
+          )}
 
           <datalist id={sonographerListId}>
             {prefill.sonographers.map((person) => (
@@ -494,21 +551,25 @@ function SuperbillEditor({
         </FieldGroup>
 
         <FieldGroup title="Service">
-          <TextField
-            label="CPT codes"
-            placeholder="e.g. 76856, 76830"
-            field={register("cpt_codes")}
-            maxLength={SUPERBILL_MAX_LENGTHS.cpt_codes}
-            errors={errors}
-            name="cpt_codes"
-          />
-          <TextField
-            label="Modifier"
-            field={register("modifier")}
-            maxLength={SUPERBILL_MAX_LENGTHS.modifier}
-            errors={errors}
-            name="modifier"
-          />
+          {!isReceipt && (
+            <>
+              <TextField
+                label="CPT codes"
+                placeholder="e.g. 76856, 76830"
+                field={register("cpt_codes")}
+                maxLength={SUPERBILL_MAX_LENGTHS.cpt_codes}
+                errors={errors}
+                name="cpt_codes"
+              />
+              <TextField
+                label="Modifier"
+                field={register("modifier")}
+                maxLength={SUPERBILL_MAX_LENGTHS.modifier}
+                errors={errors}
+                name="modifier"
+              />
+            </>
+          )}
           <div className="sm:col-span-2">
             <TextField
               label="Description"
@@ -518,32 +579,40 @@ function SuperbillEditor({
               name="description"
             />
           </div>
-          <Icd10CodePicker
-            appointmentId={prefill.appointmentId}
-            codes={icd10Codes}
-            diagnosis={diagnosis}
-            prefilledDiagnosis={prefill.form.diagnosis_description}
-            onApply={handleApplyIcd10}
-          >
-            <TextField
-              label="ICD-10 codes"
-              placeholder="e.g. R10.2"
-              field={register("icd10_codes")}
-              maxLength={SUPERBILL_MAX_LENGTHS.icd10_codes}
-              errors={errors}
-              name="icd10_codes"
-            />
-          </Icd10CodePicker>
-          <div className="sm:col-span-2">
-            <TextField
-              label="Diagnosis description"
-              rows={3}
-              field={register("diagnosis_description")}
-              maxLength={SUPERBILL_MAX_LENGTHS.diagnosis_description}
-              errors={errors}
-              name="diagnosis_description"
-            />
-          </div>
+          {isReceipt ? (
+            // No code field on a receipt: the picker sits by the diagnosis
+            // and fills only that.
+            <Icd10CodePicker
+              appointmentId={prefill.appointmentId}
+              codes=""
+              diagnosis={diagnosis}
+              prefilledDiagnosis={prefill.form.diagnosis_description}
+              onApply={handleApplyIcd10}
+              diagnosisOnly
+            >
+              {diagnosisField}
+            </Icd10CodePicker>
+          ) : (
+            <>
+              <Icd10CodePicker
+                appointmentId={prefill.appointmentId}
+                codes={icd10Codes}
+                diagnosis={diagnosis}
+                prefilledDiagnosis={prefill.form.diagnosis_description}
+                onApply={handleApplyIcd10}
+              >
+                <TextField
+                  label="ICD-10 codes"
+                  placeholder="e.g. R10.2"
+                  field={register("icd10_codes")}
+                  maxLength={SUPERBILL_MAX_LENGTHS.icd10_codes}
+                  errors={errors}
+                  name="icd10_codes"
+                />
+              </Icd10CodePicker>
+              <div className="sm:col-span-2">{diagnosisField}</div>
+            </>
+          )}
         </FieldGroup>
 
         <FieldGroup title="Payment">
@@ -622,7 +691,7 @@ function SuperbillEditor({
         <div className="space-y-4">
           <iframe
             src={preview.url}
-            title={`Superbill ${prefill.invoiceNumber} preview`}
+            title={`${isReceipt ? "Itemized receipt" : "Superbill"} ${prefill.invoiceNumber} preview`}
             className="h-[65vh] w-full rounded-lg border border-[#e4ddd0]"
           />
 
